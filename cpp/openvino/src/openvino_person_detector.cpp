@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,53 +19,38 @@ constexpr int kCocoClassCount = 80;
 constexpr int kBoxValueCount = 4;
 constexpr int kFeatureCount = kBoxValueCount + kCocoClassCount;
 
-struct LetterboxResult {
-    cv::Mat image;
+// Where the resized image sits inside the square model input.
+struct LetterboxGeometry {
     float scale;
     int left_padding;
     int top_padding;
+    cv::Size resized_size;
+
+    bool operator==(const LetterboxGeometry& other) const {
+        return scale == other.scale && left_padding == other.left_padding &&
+               top_padding == other.top_padding &&
+               resized_size == other.resized_size;
+    }
 };
 
-LetterboxResult letterbox(const cv::Mat& image, int input_size) {
+LetterboxGeometry letterbox_geometry(const cv::Size& image_size, int input_size) {
     const float scale = std::min(
-        static_cast<float>(input_size) / static_cast<float>(image.cols),
-        static_cast<float>(input_size) / static_cast<float>(image.rows));
+        static_cast<float>(input_size) / static_cast<float>(image_size.width),
+        static_cast<float>(input_size) / static_cast<float>(image_size.height));
 
-    const int resized_width =
-        static_cast<int>(std::round(static_cast<float>(image.cols) * scale));
-    const int resized_height =
-        static_cast<int>(std::round(static_cast<float>(image.rows) * scale));
-
-    cv::Mat resized;
-    cv::resize(
-        image,
-        resized,
-        cv::Size(resized_width, resized_height),
-        0.0,
-        0.0,
-        cv::INTER_LINEAR);
+    const int resized_width = static_cast<int>(
+        std::round(static_cast<float>(image_size.width) * scale));
+    const int resized_height = static_cast<int>(
+        std::round(static_cast<float>(image_size.height) * scale));
 
     const float horizontal_padding =
         static_cast<float>(input_size - resized_width) / 2.0F;
     const float vertical_padding =
         static_cast<float>(input_size - resized_height) / 2.0F;
     const int left = static_cast<int>(std::round(horizontal_padding - 0.1F));
-    const int right = static_cast<int>(std::round(horizontal_padding + 0.1F));
     const int top = static_cast<int>(std::round(vertical_padding - 0.1F));
-    const int bottom = static_cast<int>(std::round(vertical_padding + 0.1F));
 
-    cv::Mat padded;
-    cv::copyMakeBorder(
-        resized,
-        padded,
-        top,
-        bottom,
-        left,
-        right,
-        cv::BORDER_CONSTANT,
-        cv::Scalar(114, 114, 114));
-
-    return {padded, scale, left, top};
+    return {scale, left, top, cv::Size(resized_width, resized_height)};
 }
 
 cv::Rect2d restore_box(
@@ -74,7 +58,7 @@ cv::Rect2d restore_box(
     float center_y,
     float width,
     float height,
-    const LetterboxResult& letterboxed,
+    const LetterboxGeometry& letterboxed,
     const cv::Size& original_size) {
     float left = (center_x - width / 2.0F - letterboxed.left_padding) /
                  letterboxed.scale;
@@ -129,6 +113,27 @@ public:
 
         compiled_model_ = core_.compile_model(model, device);
         infer_request_ = compiled_model_.create_infer_request();
+
+        // Reusable preprocessing buffers. The three float planes are views of
+        // the infer request's input tensor, so no copy is needed before
+        // inference.
+        canvas_.create(input_size_, input_size_, CV_8UC3);
+        bgr_channels_.resize(3);
+        for (cv::Mat& channel : bgr_channels_) {
+            channel = cv::Mat(input_size_, input_size_, CV_8UC1);
+        }
+        ov::Tensor input_tensor = infer_request_.get_input_tensor();
+        float* input_data = input_tensor.data<float>();
+        const std::size_t plane_size =
+            static_cast<std::size_t>(input_size_) *
+            static_cast<std::size_t>(input_size_);
+        for (int channel = 0; channel < 3; ++channel) {
+            input_planes_[channel] = cv::Mat(
+                input_size_,
+                input_size_,
+                CV_32FC1,
+                input_data + static_cast<std::size_t>(channel) * plane_size);
+        }
     }
 
     OpenVinoDetectionResult detect(const cv::Mat& image) {
@@ -136,36 +141,50 @@ public:
             throw std::invalid_argument("The input image is empty.");
         }
 
-        const LetterboxResult letterboxed = letterbox(image, input_size_);
-        cv::Mat blob = cv::dnn::blobFromImage(
-            letterboxed.image,
-            1.0 / 255.0,
-            cv::Size(input_size_, input_size_),
-            cv::Scalar(),
-            true,
-            false,
-            CV_32F);
-
-        ov::Tensor input_tensor{
-            ov::element::f32,
-            ov::Shape{
-                1,
-                3,
-                static_cast<std::size_t>(input_size_),
-                static_cast<std::size_t>(input_size_)}};
-        std::memcpy(
-            input_tensor.data<float>(),
-            blob.ptr<float>(),
-            blob.total() * sizeof(float));
-        infer_request_.set_input_tensor(input_tensor);
-
-        const auto inference_start = std::chrono::steady_clock::now();
-        infer_request_.infer();
-        const auto inference_end = std::chrono::steady_clock::now();
-        const double inference_ms =
-            std::chrono::duration<double, std::milli>(
-                inference_end - inference_start)
+        using Clock = std::chrono::steady_clock;
+        const auto elapsed_ms = [](Clock::time_point start,
+                                   Clock::time_point end) {
+            return std::chrono::duration<double, std::milli>(end - start)
                 .count();
+        };
+
+        // Every buffer below is allocated once and reused for each frame.
+        // Allocating them per frame made glibc return the memory to the OS
+        // and fault it back in, about 1,800 page faults per frame.
+        const auto preprocess_start = Clock::now();
+        const LetterboxGeometry letterboxed =
+            letterbox_geometry(image.size(), input_size_);
+        if (!(letterboxed == geometry_)) {
+            // Padding only changes when the input size changes.
+            canvas_.setTo(cv::Scalar(114, 114, 114));
+            geometry_ = letterboxed;
+        }
+        cv::Mat resized_region = canvas_(cv::Rect(
+            cv::Point(letterboxed.left_padding, letterboxed.top_padding),
+            letterboxed.resized_size));
+        cv::resize(
+            image,
+            resized_region,
+            letterboxed.resized_size,
+            0.0,
+            0.0,
+            cv::INTER_LINEAR);
+
+        // BGR HWC uint8 -> RGB CHW float in [0, 1], written straight into
+        // the infer request's own input tensor.
+        cv::split(canvas_, bgr_channels_);
+        for (int channel = 0; channel < 3; ++channel) {
+            bgr_channels_[2 - channel].convertTo(
+                input_planes_[channel], CV_32F, 1.0 / 255.0);
+        }
+
+        const auto inference_start = Clock::now();
+        infer_request_.infer();
+        const auto inference_end = Clock::now();
+        const double preprocess_ms =
+            elapsed_ms(preprocess_start, inference_start);
+        const double inference_ms =
+            elapsed_ms(inference_start, inference_end);
 
         const ov::Tensor output_tensor = infer_request_.get_output_tensor();
         const ov::Shape& output_shape = output_tensor.get_shape();
@@ -178,8 +197,10 @@ public:
         const std::size_t candidate_count = output_shape[2];
         const float* output = output_tensor.data<const float>();
 
-        std::vector<cv::Rect2d> boxes;
-        std::vector<float> confidences;
+        std::vector<cv::Rect2d>& boxes = boxes_;
+        std::vector<float>& confidences = confidences_;
+        boxes.clear();
+        confidences.clear();
         boxes.reserve(candidate_count);
         confidences.reserve(candidate_count);
 
@@ -221,7 +242,8 @@ public:
             confidences.push_back(confidence);
         }
 
-        std::vector<int> retained_indices;
+        std::vector<int>& retained_indices = retained_indices_;
+        retained_indices.clear();
         cv::dnn::NMSBoxes(
             boxes,
             confidences,
@@ -244,10 +266,21 @@ public:
                 {kPersonClassId, confidences[index], boxes[index]});
         }
 
-        return {std::move(detections), inference_ms};
+        const double postprocess_ms = elapsed_ms(inference_end, Clock::now());
+        return {
+            std::move(detections), inference_ms, preprocess_ms, postprocess_ms};
     }
 
 private:
+    // Buffers reused across frames (see detect()).
+    cv::Mat canvas_;
+    LetterboxGeometry geometry_{0.0F, -1, -1, cv::Size()};
+    std::vector<cv::Mat> bgr_channels_;
+    cv::Mat input_planes_[3];
+    std::vector<cv::Rect2d> boxes_;
+    std::vector<float> confidences_;
+    std::vector<int> retained_indices_;
+
     ov::Core core_;
     ov::CompiledModel compiled_model_;
     ov::InferRequest infer_request_;

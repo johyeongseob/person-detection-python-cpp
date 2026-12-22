@@ -1,0 +1,51 @@
+{
+  "pipeline": {
+    "name": "gstreamer",
+    "description": "Stage B: GStreamer (avdec_h264 + queue + appsink) + sequential OpenVINO inference",
+    "decoder": "filesrc location=\"datasets/videos/mot17/MOT17-04_1080p.mp4\" ! qtdemux ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! video/x-raw,format=BGR ! appsink name=sink sync=false drop=false max-buffers=4"
+  },
+  "video": {
+    "path": "datasets/videos/mot17/MOT17-04_1080p.mp4",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.000000,
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "confidence_threshold": 0.250000,
+    "nms_iou_threshold": 0.700000,
+    "max_detections": 100
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_iterations": 10,
+    "fps": [178.108046, 172.700710, 173.434890],
+    "wall_seconds": [5.895298, 6.079882, 6.054145],
+    "cpu_cores_used": [4.609288, 4.578264, 4.766259],
+    "detections": [17481, 17481, 17481]
+  },
+  "summary": {
+    "mean_fps": 174.747882,
+    "mean_cpu_cores_used": 4.651270,
+    "persons_per_frame": 16.648571
+  },
+  "stage_times": {
+    "decode": {"mean_ms": 0.068561, "p50_ms": 0.031300, "p95_ms": 0.045316},
+    "preprocess": {"mean_ms": 1.882669, "p50_ms": 1.659417, "p95_ms": 2.675498},
+    "inference": {"mean_ms": 3.296663, "p50_ms": 3.200381, "p95_ms": 4.000116},
+    "postprocess": {"mean_ms": 0.470926, "p50_ms": 0.445357, "p95_ms": 0.629152},
+    "frame_total": {"mean_ms": 5.723178, "p50_ms": 5.567840, "p95_ms": 6.893686}
+  },
+  "environment": {
+    "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
+    "opencv": "4.6.0",
+    "gstreamer": "GStreamer 1.24.2"
+  }
+}

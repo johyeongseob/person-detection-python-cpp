@@ -2,6 +2,8 @@
 
 An end-to-end **person-detection** project using YOLO11n and COCO val2017. The
 same person-detection task is evaluated with **Python/PyTorch** on CPU, **C++/ONNX Runtime** on CPU, and **C++/OpenVINO** on an Intel integrated GPU (iGPU).
+The OpenVINO detector is then extended to **video**, where each stage of the
+frame pipeline is profiled and optimized on the iGPU.
 
 ## YOLO11n Runtime Comparison
 
@@ -62,6 +64,72 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
     </tr>
   </tbody>
 </table>
+
+## Video Pipeline Benchmark (Intel iGPU)
+
+The OpenVINO C++ detector processes video frames on the Intel Arc B390 iGPU.
+The frame pipeline is changed one step at a time, and each step is measured
+against the previous one.
+
+- **Video:** MOT17-04, a single sequence of 1,050 frames at 30 fps (a crowded
+  street at night, filmed from a fixed high viewpoint). It is encoded to H.264
+  at 1080p, 720p, and 480p with identical settings, so resolution is the only
+  difference.
+- **Measurement:** throughput is frames divided by wall time, from decoding to
+  final detections. Values are the mean of **3** runs after 10 warm-up
+  iterations, with no output video written. Confidence threshold **0.25**, NMS
+  IoU threshold **0.70**, input size **640**.
+- **Environment:** Intel Core Ultra X7 358H, WSL 2 Ubuntu 24.04, OpenVINO
+  2026.2.1, GStreamer 1.24.2, OpenCV 4.6.0.
+
+| Pipeline | 480p | 720p | 1080p |
+| --- | ---: | ---: | ---: |
+| A. OpenCV `VideoCapture` (FFmpeg), sequential | 266.7 fps | 246.2 fps | 205.1 fps |
+| B. GStreamer `queue` + `appsink`, sequential | 278.5 fps | 287.0 fps | 245.4 fps |
+| B vs A | +4% | +17% | +20% |
+
+Per-frame stage times at 1080p (mean):
+
+| Pipeline | Decode | Preprocess | Inference | Postprocess | Frame | CPU cores used |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A. OpenCV | 0.94 ms | 0.67 ms | 2.84 ms | 0.43 ms | 4.88 ms | 5.2 of 16 |
+| B. GStreamer | 0.05 ms | 0.74 ms | 2.79 ms | 0.49 ms | 4.08 ms | 6.5 of 16 |
+
+In pipeline B, decoding runs ahead in GStreamer threads behind the `queue`, so
+*Decode* is only the time spent waiting for the next frame. The gain grows with
+resolution because decoding cost grows with it: at 1080p, about 0.8 ms of
+decoding moves off the critical path, at the cost of more CPU time. Inference
+is now about 70% of each frame and is the next optimization target.
+
+### Buffer Reuse
+
+The first video measurements showed preprocessing taking longer than
+inference, and throughput changing from run to run. Counting page faults showed
+why: the detector allocated new letterbox, blob, and input-tensor buffers for
+every frame, and glibc returned these multi-megabyte buffers to the operating
+system after each frame, causing about 1,800 page faults per frame.
+
+The detector now allocates these buffers once. It letterboxes into a reused
+canvas and writes the normalized RGB planes directly into the input tensor
+owned by the OpenVINO infer request, so no intermediate blob or copy is needed.
+Detections are unchanged: the old and new detectors produced identical boxes
+and scores on both CPU and iGPU.
+
+| Pipeline A, 480p, iGPU | Before | After |
+| --- | ---: | ---: |
+| Page faults per run (1,050 frames) | 1,933,586 | 60,539 |
+| Preprocess | 4.15 ms | 0.63 ms |
+| Inference | 3.19 ms | 2.48 ms |
+| Frame time | 8.20 ms | 3.76 ms |
+| Throughput | 122.0 fps | **266.7 fps (2.2x)** |
+
+Page faults were counted with `/usr/bin/time` over one run. The video results
+are stored in [`results/yolo11n/video/`](results/yolo11n/video/), and the
+measurements taken before this change are kept in
+[`results/yolo11n/video/before_buffer_reuse/`](results/yolo11n/video/before_buffer_reuse/).
+The COCO image results above were measured before this change and are kept as
+originally reported. Commands to prepare the videos and run the benchmark are
+in [`cpp/openvino/README.md`](cpp/openvino/README.md#video-benchmark).
 
 ## Repository Layout
 
@@ -222,7 +290,10 @@ external model file are still required.
 
 ## Citation
 
-This project uses Ultralytics YOLO11 and the Microsoft COCO dataset:
+This project uses Ultralytics YOLO11, the Microsoft COCO dataset, and the
+MOT17 benchmark. MOT17 is distributed under the
+[CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) license;
+only MOT17-04 is used, for non-commercial benchmarking.
 
 ```bibtex
 @software{yolo11_ultralytics,
@@ -244,5 +315,13 @@ This project uses Ultralytics YOLO11 and the Microsoft COCO dataset:
   pages = {740--755},
   year = {2014},
   organization = {Springer}
+}
+
+@article{milan2016mot16,
+  title = {{MOT16}: A Benchmark for Multi-Object Tracking},
+  author = {Milan, Anton and Leal-Taix{\'e}, Laura and Reid, Ian and
+            Roth, Stefan and Schindler, Konrad},
+  journal = {arXiv preprint arXiv:1603.00831},
+  year = {2016}
 }
 ```

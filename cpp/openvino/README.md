@@ -80,12 +80,13 @@ cpp/openvino/
 |   |-- list_openvino_devices.cpp
 |   |-- openvino_person_detector.cpp
 |   |-- detect_person_image_openvino.cpp
+|   |-- detect_person_video_openvino.cpp
 |   `-- evaluate_coco_person_openvino.cpp
 `-- README.md
 ```
 
-The device query, single-image detector, and full COCO evaluator are
-implemented.
+The device query, single-image detector, video benchmark, and full COCO
+evaluator are implemented.
 
 OpenVINO build artifacts are generated separately from the ONNX Runtime
 build:
@@ -123,3 +124,58 @@ results/yolo11n/openvino_gpu_coco_person_metrics.json
 ```
 
 Accuracy is calculated by the shared tools under `evaluation/`.
+
+## Video Benchmark
+
+The video benchmark also needs the GStreamer development packages:
+
+```bash
+sudo apt install -y ffmpeg libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+Create the OpenVINO IR from the ONNX model, then download MOT17-04 and encode
+it at 1080p, 720p, and 480p. Only the MOT17-04 files are fetched from the
+official MOT17 archive:
+
+```bash
+bash scripts/prepare_yolo11n.sh
+.venv/bin/python -m pip install openvino==2026.2.1 remotezip
+.venv/bin/python scripts/prepare_yolo11n_openvino.py
+.venv/bin/python scripts/prepare_video_mot17.py
+```
+
+Run the two pipelines on the iGPU. `--source opencv` decodes with OpenCV
+`VideoCapture` (FFmpeg backend), and `--source gstreamer` decodes with a
+GStreamer pipeline that hands frames to the detector through `appsink`:
+
+```bash
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source opencv
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer
+```
+
+Each command processes the video 3 times and prints per-stage times. The
+summary is saved as JSON:
+
+```text
+results/yolo11n/video/MOT17-04_1080p_opencv_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_openvino_gpu.json
+```
+
+Other options:
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--device CPU\|GPU` | `GPU` | OpenVINO device |
+| `--runs N` | `3` | Number of measured runs |
+| `--warmup N` | `10` | Warm-up inferences before measuring |
+| `--output PATH` | derived from the video name | JSON output path |
+| `--no-save` | off | Print the summary without saving JSON |
+
+A ground-truth reference video for visual comparison can be created with:
+
+```bash
+.venv/bin/python evaluation/create_video_mot17_gt.py
+```

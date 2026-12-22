@@ -1,0 +1,51 @@
+{
+  "pipeline": {
+    "name": "opencv",
+    "description": "Stage A: OpenCV VideoCapture (FFmpeg) + sequential OpenVINO inference",
+    "decoder": "OpenCV FFMPEG"
+  },
+  "video": {
+    "path": "datasets/videos/mot17/MOT17-04_1080p.mp4",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.000000,
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "confidence_threshold": 0.250000,
+    "nms_iou_threshold": 0.700000,
+    "max_detections": 100
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_iterations": 10,
+    "fps": [203.942915, 205.275779, 205.933943],
+    "wall_seconds": [5.148500, 5.115070, 5.098722],
+    "cpu_cores_used": [5.184401, 5.229235, 5.183265],
+    "detections": [17504, 17504, 17504]
+  },
+  "summary": {
+    "mean_fps": 205.050879,
+    "mean_cpu_cores_used": 5.198967,
+    "persons_per_frame": 16.670476
+  },
+  "stage_times": {
+    "decode": {"mean_ms": 0.941059, "p50_ms": 0.873992, "p95_ms": 1.292990},
+    "preprocess": {"mean_ms": 0.666173, "p50_ms": 0.619568, "p95_ms": 0.908353},
+    "inference": {"mean_ms": 2.838710, "p50_ms": 2.729103, "p95_ms": 3.377308},
+    "postprocess": {"mean_ms": 0.429394, "p50_ms": 0.407227, "p95_ms": 0.570720},
+    "frame_total": {"mean_ms": 4.876343, "p50_ms": 4.673761, "p95_ms": 5.801501}
+  },
+  "environment": {
+    "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
+    "opencv": "4.6.0",
+    "gstreamer": "GStreamer 1.24.2"
+  }
+}

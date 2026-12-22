@@ -15,7 +15,12 @@ struct OpenVinoDetection {
 
 struct OpenVinoDetectionResult {
     std::vector<OpenVinoDetection> detections;
+    // OpenVINO infer() only, as reported in the Phase 1 image benchmark.
     double inference_ms;
+    // Letterbox, BGR->RGB, normalization and copy into the input tensor.
+    double preprocess_ms;
+    // Candidate filtering, box restoration and NMS.
+    double postprocess_ms;
 };
 
 class OpenVinoPersonDetector {

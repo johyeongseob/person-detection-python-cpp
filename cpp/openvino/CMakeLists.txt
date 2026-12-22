@@ -8,6 +8,12 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(OpenVINO REQUIRED COMPONENTS Runtime)
 find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc dnn videoio)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET
+    gstreamer-1.0
+    gstreamer-app-1.0
+    gstreamer-video-1.0
+)
 
 add_library(person_visualization STATIC
     ../common/src/person_visualization.cpp
@@ -95,6 +101,7 @@ add_executable(detect_person_video_openvino
 
 target_link_libraries(detect_person_video_openvino PRIVATE
     openvino_person_detector
+    PkgConfig::GSTREAMER
 )
 
 target_compile_options(detect_person_video_openvino PRIVATE
