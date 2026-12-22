@@ -1,0 +1,72 @@
+{
+  "pipeline": {
+    "name": "dlstreamer",
+    "infer_requests": "DL Streamer default",
+    "asynchronous": true,
+    "performance_mode": "THROUGHPUT",
+    "pre_process_backend": "DL Streamer default",
+    "description": "Stage D: GStreamer (avdec_h264 + queue) + DL Streamer gvadetect",
+    "decoder": "filesrc location=\"datasets/videos/mot17/MOT17-04_720p.mp4\" ! qtdemux ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! gvadetect name=detect model=models/yolo11n/openvino/yolo11n.xml device=GPU threshold=0.25 ie-config=PERFORMANCE_HINT=THROUGHPUT ! fakesink sync=false",
+    "input_format": "I420"
+  },
+  "video": {
+    "path": "datasets/videos/mot17/MOT17-04_720p.mp4",
+    "width": 1280,
+    "height": 720,
+    "fps": 30.0,
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "confidence_threshold": 0.25,
+    "nms_iou_threshold": 0.7
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_frames_excluded": 10,
+    "fps": [
+      471.33242077382204,
+      458.2414825367517,
+      466.97148221225024
+    ],
+    "wall_seconds": [
+      2.2065106369991554,
+      2.2695457299996633,
+      2.227116728998226
+    ],
+    "cpu_cores_used": [
+      8.631872278623097,
+      8.51571428789975,
+      8.700112009268393
+    ]
+  },
+  "detections": {
+    "persons": 17798,
+    "all_classes": 19546,
+    "counted_in": "one extra untimed run with gvametapublish"
+  },
+  "summary": {
+    "mean_fps": 465.515128507608,
+    "mean_cpu_cores_used": 8.615899525263746,
+    "persons_per_frame": 16.95047619047619
+  },
+  "stage_times": {
+    "frame_total": {
+      "mean_ms": 9.899059480116753,
+      "p50_ms": 9.53875000050175,
+      "p95_ms": 13.358022999454988
+    }
+  },
+  "environment": {
+    "openvino": "2026.5.0-23836-73088206582-refs/pull/5364/head",
+    "dlstreamer": "2026.3.0",
+    "gstreamer": "GStreamer 1.28.8",
+    "python": "3.12.3"
+  }
+}

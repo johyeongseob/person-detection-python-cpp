@@ -1,6 +1,9 @@
 {
   "pipeline": {
     "name": "opencv",
+    "infer_requests": 1,
+    "asynchronous": false,
+    "performance_mode": "LATENCY",
     "description": "Stage A: OpenCV VideoCapture (FFmpeg) + sequential OpenVINO inference",
     "decoder": "OpenCV FFMPEG"
   },
@@ -26,25 +29,25 @@
   "runs": {
     "count": 3,
     "warmup_iterations": 10,
-    "fps": [273.140701, 276.689654, 250.404153],
-    "wall_seconds": [3.844173, 3.794865, 4.193221],
-    "cpu_cores_used": [3.955366, 4.000387, 4.119558],
+    "fps": [291.104497, 293.189537, 290.218385],
+    "wall_seconds": [3.606952, 3.581301, 3.617965],
+    "cpu_cores_used": [4.071801, 4.049143, 4.035893],
     "detections": [17630, 17630, 17630]
   },
   "summary": {
-    "mean_fps": 266.744836,
-    "mean_cpu_cores_used": 4.025104,
+    "mean_fps": 291.504140,
+    "mean_cpu_cores_used": 4.052279,
     "persons_per_frame": 16.790476
   },
   "stage_times": {
-    "decode": {"mean_ms": 0.239177, "p50_ms": 0.219480, "p95_ms": 0.348070},
-    "preprocess": {"mean_ms": 0.625062, "p50_ms": 0.554990, "p95_ms": 1.023220},
-    "inference": {"mean_ms": 2.477367, "p50_ms": 2.360054, "p95_ms": 3.132446},
-    "postprocess": {"mean_ms": 0.413333, "p50_ms": 0.385838, "p95_ms": 0.578407},
-    "frame_total": {"mean_ms": 3.755790, "p50_ms": 3.583769, "p95_ms": 4.793839}
+    "decode": {"mean_ms": 0.224924, "p50_ms": 0.204641, "p95_ms": 0.321973},
+    "preprocess": {"mean_ms": 0.570642, "p50_ms": 0.527478, "p95_ms": 0.821098},
+    "inference": {"mean_ms": 2.226825, "p50_ms": 2.148586, "p95_ms": 2.672577},
+    "postprocess": {"mean_ms": 0.407474, "p50_ms": 0.380016, "p95_ms": 0.581931},
+    "frame_total": {"mean_ms": 3.430121, "p50_ms": 3.304858, "p95_ms": 4.095012}
   },
   "environment": {
-    "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
+    "openvino": "2026.5.0-23836-f36b4c17f38-releases/2026/5",
     "opencv": "4.6.0",
     "gstreamer": "GStreamer 1.24.2"
   }

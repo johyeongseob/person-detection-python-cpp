@@ -29,25 +29,25 @@
   "runs": {
     "count": 3,
     "warmup_iterations": 10,
-    "fps": [252.813231, 264.004948, 261.546857],
-    "wall_seconds": [4.153264, 3.977198, 4.014577],
-    "cpu_cores_used": [6.079798, 6.258660, 6.254580],
+    "fps": [274.480438, 278.105481, 275.211499],
+    "wall_seconds": [3.825409, 3.775546, 3.815248],
+    "cpu_cores_used": [6.458665, 6.556471, 6.453789],
     "detections": [17481, 17481, 17481]
   },
   "summary": {
-    "mean_fps": 259.455012,
-    "mean_cpu_cores_used": 6.197679,
+    "mean_fps": 275.932473,
+    "mean_cpu_cores_used": 6.489642,
     "persons_per_frame": 16.648571
   },
   "stage_times": {
-    "decode": {"mean_ms": 0.047784, "p50_ms": 0.021903, "p95_ms": 0.033603},
-    "preprocess": {"mean_ms": 0.717922, "p50_ms": 0.657706, "p95_ms": 1.014116},
-    "inference": {"mean_ms": 2.635151, "p50_ms": 2.544387, "p95_ms": 3.264437},
-    "postprocess": {"mean_ms": 0.454112, "p50_ms": 0.418936, "p95_ms": 0.650695},
-    "frame_total": {"mean_ms": 3.855204, "p50_ms": 3.706226, "p95_ms": 4.680807}
+    "decode": {"mean_ms": 0.044424, "p50_ms": 0.021431, "p95_ms": 0.030089},
+    "preprocess": {"mean_ms": 0.694067, "p50_ms": 0.638197, "p95_ms": 0.961770},
+    "inference": {"mean_ms": 2.441521, "p50_ms": 2.305344, "p95_ms": 3.062263},
+    "postprocess": {"mean_ms": 0.443618, "p50_ms": 0.415685, "p95_ms": 0.626430},
+    "frame_total": {"mean_ms": 3.623857, "p50_ms": 3.415922, "p95_ms": 4.423762}
   },
   "environment": {
-    "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
+    "openvino": "2026.5.0-23836-f36b4c17f38-releases/2026/5",
     "opencv": "4.6.0",
     "gstreamer": "GStreamer 1.24.2"
   }

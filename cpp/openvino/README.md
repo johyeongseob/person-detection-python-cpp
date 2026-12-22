@@ -8,7 +8,7 @@ Arc B390 integrated GPU on Ubuntu 24.04 under WSL 2.
 - WSL 2
 - **Ubuntu 24.04**
 - Intel Arc B390 integrated GPU
-- OpenVINO C++ Runtime
+- OpenVINO C++ Runtime 2026.5.0
 - Intel OpenCL/Level Zero compute runtime
 
 Start Ubuntu 24.04 from PowerShell:
@@ -22,11 +22,13 @@ building, or running the C++ programs:
 
 ```bash
 cd /mnt/c/Users/YOUR_WINDOWS_USERNAME/Desktop/detection
-source /opt/intel/openvino_2026/setupvars.sh
+source /opt/intel/openvino/setupvars.sh
 ```
 
 This command applies the OpenVINO CMake and shared-library paths to the current
-shell. It does not reinstall OpenVINO.
+shell. It does not reinstall OpenVINO. `/opt/intel/openvino` is the OpenVINO
+2026.5.0 archive that DL Streamer also uses (see [DL Streamer](#dl-streamer)).
+The COCO image results were measured with OpenVINO 2026.2.1.
 
 GPU availability must first be verified through the Intel compute runtime:
 
@@ -190,6 +192,49 @@ Other options:
 | `--warmup N` | `10` | Warm-up inferences before measuring |
 | `--output PATH` | derived from the video name | JSON output path |
 | `--no-save` | off | Print the summary without saving JSON |
+
+### DL Streamer
+
+Pipeline D runs the same video through DL Streamer's `gvadetect` element.
+DL Streamer 2026.3.0 is installed from Intel's apt repository and uses the
+OpenVINO 2026.5.0 archive in `/opt/intel/openvino`:
+
+```bash
+sudo -E wget -qO- https://apt.repos.intel.com/edgeai/dlstreamer/GPG-PUB-KEY-INTEL-DLS.gpg \
+  | sudo tee /usr/share/keyrings/dls-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/dls-archive-keyring.gpg] https://apt.repos.intel.com/edgeai/dlstreamer/ubuntu24 ubuntu24 main" \
+  | sudo tee /etc/apt/sources.list.d/intel-dlstreamer.list
+cd /tmp && wget -qO- https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5/linux/openvino_genai_ubuntu24_2026.5.0.0_x86_64.tar.gz | tar -xz
+sudo mv openvino_genai_ubuntu24_2026.5.0.0_x86_64 /opt/intel/openvino_genai
+sudo ln -sfn /opt/intel/openvino_genai /opt/intel/openvino
+echo "/opt/intel/openvino/runtime/lib/intel64" | sudo tee /etc/ld.so.conf.d/openvino.conf > /dev/null
+sudo ldconfig
+sudo apt update && sudo apt-get install -y intel-dlstreamer=2026.3.0
+```
+
+The official guide also runs `DLS_install_prerequisites.sh`. It was skipped
+here because it installs GPU driver packages, which would have replaced the
+compute runtime used for pipelines A to C.
+
+`gvadetect` reads preprocessing settings, class labels, and thresholds from the
+`model_info` that `scripts/prepare_yolo11n_openvino.py` stores in the IR. Run
+the benchmark with the system Python inside the DL Streamer environment:
+
+```bash
+source /opt/intel/dlstreamer/scripts/setup_dls_env.sh
+python3 scripts/benchmark_video_dlstreamer.py datasets/videos/mot17/MOT17-04_1080p.mp4
+python3 scripts/benchmark_video_dlstreamer.py datasets/videos/mot17/MOT17-04_1080p.mp4 \
+  --hint THROUGHPUT
+```
+
+Results are saved as
+`results/yolo11n/video/MOT17-04_1080p_dlstreamer[_throughput]_openvino_gpu.json`.
+The script accepts `--hint`, `--nireq`, `--backend`, `--runs`, `--warmup`,
+`--output`, and `--no-save`; `--help` describes them.
+
+The README results were measured after 75 seconds idle for each setting,
+because the laptop lowers its power limit under continuous load. The
+`*_sustained_*` files come from `--runs 60`.
 
 A ground-truth reference video for visual comparison can be created with:
 

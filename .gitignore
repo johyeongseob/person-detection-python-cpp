@@ -16,10 +16,11 @@ datasets/videos/
 # Generated inference outputs
 outputs/
 
-# Generated visualization images except the README comparison GIF
+# Generated visualization images except the ones shown in the README
 images/*
 !images/comparison.gif
 !images/detection_http.png
+!images/video_throughput.png
 
 # Downloaded model weights
 models/
