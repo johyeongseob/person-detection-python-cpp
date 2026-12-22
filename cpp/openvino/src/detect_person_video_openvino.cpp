@@ -9,6 +9,11 @@
 //                     --hint sets the LATENCY or THROUGHPUT performance mode.
 // All stages use the same detector code, so only one thing changes per stage.
 //
+// VIDEO may also be an rtsp:// URL (with --source gstreamer). Then rtspsrc
+// and rtph264depay replace filesrc and qtdemux; decoding and everything after
+// it stay the same. A live stream has no end, so --frames N sets how many
+// frames each run processes.
+//
 // Each frame is split into decode, preprocess, inference and postprocess
 // time. For GStreamer, "decode" is the time spent waiting for the next frame
 // from appsink. "frame_total" is the frame latency, from reading a frame until
@@ -29,13 +34,16 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -51,6 +59,8 @@ constexpr std::size_t kDefaultWarmupIterations = 10;
 constexpr std::size_t kDefaultRuns = 3;
 // Frames GStreamer may decode ahead of the detector (queue and appsink).
 constexpr int kGstBufferedFrames = 4;
+// How often stage C checks for finished results while waiting for a frame.
+constexpr std::chrono::milliseconds kResultPollInterval{1};
 
 using Clock = std::chrono::steady_clock;
 
@@ -66,8 +76,16 @@ struct Options {
     std::string performance_hint;
     std::size_t warmup_iterations = kDefaultWarmupIterations;
     std::size_t runs = kDefaultRuns;
+    // Frames per run; 0 reads the whole video. Required for RTSP input.
+    std::size_t max_frames = 0;
     bool save = true;
 };
+
+bool is_rtsp(const std::filesystem::path& path) {
+    return path.string().rfind("rtsp://", 0) == 0;
+}
+
+enum class ReadStatus { Frame, Timeout, End };
 
 // Delivers decoded BGR frames one at a time.
 class FrameSource {
@@ -76,6 +94,32 @@ public:
     // Returns false at the end of the video. The frame stays valid until the
     // next call.
     virtual bool read(cv::Mat& frame) = 0;
+    // Like read(), but gives up after `timeout` if no frame is ready yet.
+    // Sources that cannot wait with a timeout simply block.
+    virtual ReadStatus read_for(
+        cv::Mat& frame,
+        std::chrono::milliseconds /*timeout*/) {
+        return read(frame) ? ReadStatus::Frame : ReadStatus::End;
+    }
+    // Frame rate the source reports after the first read; 0 if unknown.
+    virtual double frame_rate() const {
+        return 0.0;
+    }
+    // Live streams only (NaN or 0 otherwise). For the frame from the last
+    // read: how long ago it reached the receiver, in milliseconds.
+    virtual double arrival_delay_ms() const {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    // Frames missing from the stream so far, found from timestamp gaps.
+    virtual std::size_t missed_frames() const {
+        return 0;
+    }
+    // When the first frame was read; used to time a live stream from its
+    // first frame, without the connection and keyframe wait.
+    virtual std::optional<std::chrono::steady_clock::time_point>
+    first_frame_time() const {
+        return std::nullopt;
+    }
 };
 
 class OpenCvSource final : public FrameSource {
@@ -99,8 +143,13 @@ private:
 
 std::string gstreamer_pipeline(const std::filesystem::path& path) {
     const std::string buffers = std::to_string(kGstBufferedFrames);
-    return "filesrc location=\"" + path.string() +
-           "\" ! qtdemux ! h264parse ! avdec_h264 ! queue max-size-buffers=" +
+    // RTSP over TCP, so no packets are lost on the way.
+    const std::string input =
+        is_rtsp(path)
+            ? "rtspsrc location=\"" + path.string() +
+                  "\" protocols=tcp ! rtph264depay wait-for-keyframe=true"
+            : "filesrc location=\"" + path.string() + "\" ! qtdemux";
+    return input + " ! h264parse ! avdec_h264 ! queue max-size-buffers=" +
            buffers +
            " ! videoconvert ! video/x-raw,format=BGR ! appsink name=sink "
            "sync=false drop=false max-buffers=" +
@@ -109,8 +158,9 @@ std::string gstreamer_pipeline(const std::filesystem::path& path) {
 
 class GStreamerSource final : public FrameSource {
 public:
-    explicit GStreamerSource(const std::filesystem::path& path) {
-        if (!std::filesystem::is_regular_file(path)) {
+    explicit GStreamerSource(const std::filesystem::path& path)
+        : live_(is_rtsp(path)) {
+        if (!live_ && !std::filesystem::is_regular_file(path)) {
             throw std::runtime_error("Video not found: " + path.string());
         }
         GError* error = nullptr;
@@ -139,11 +189,45 @@ public:
     GStreamerSource& operator=(const GStreamerSource&) = delete;
 
     bool read(cv::Mat& frame) override {
+        return pull(frame, GST_CLOCK_TIME_NONE) == ReadStatus::Frame;
+    }
+
+    ReadStatus read_for(
+        cv::Mat& frame,
+        std::chrono::milliseconds timeout) override {
+        return pull(
+            frame,
+            static_cast<GstClockTime>(timeout.count()) * GST_MSECOND);
+    }
+
+    double frame_rate() const override {
+        return frame_rate_;
+    }
+
+    double arrival_delay_ms() const override {
+        return arrival_delay_ms_;
+    }
+
+    std::size_t missed_frames() const override {
+        return missed_frames_;
+    }
+
+    std::optional<Clock::time_point> first_frame_time() const override {
+        return first_frame_time_;
+    }
+
+private:
+    // GST_CLOCK_TIME_NONE waits until a frame or the end of the video, the
+    // same as gst_app_sink_pull_sample().
+    ReadStatus pull(cv::Mat& frame, GstClockTime timeout) {
         unmap_current();
-        sample_ = gst_app_sink_pull_sample(GST_APP_SINK(sink_));
+        sample_ = gst_app_sink_try_pull_sample(GST_APP_SINK(sink_), timeout);
         if (sample_ == nullptr) {
             if (gst_app_sink_is_eos(GST_APP_SINK(sink_))) {
-                return false;
+                return ReadStatus::End;
+            }
+            if (timeout != GST_CLOCK_TIME_NONE) {
+                return ReadStatus::Timeout;
             }
             throw std::runtime_error(
                 "GStreamer stopped before the end: " + bus_error());
@@ -153,7 +237,17 @@ public:
         if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample_))) {
             throw std::runtime_error("Unexpected GStreamer caps.");
         }
+        if (GST_VIDEO_INFO_FPS_D(&info) > 0) {
+            frame_rate_ = static_cast<double>(GST_VIDEO_INFO_FPS_N(&info)) /
+                          GST_VIDEO_INFO_FPS_D(&info);
+        }
         GstBuffer* buffer = gst_sample_get_buffer(sample_);
+        if (!first_frame_time_) {
+            first_frame_time_ = Clock::now();
+        }
+        if (live_) {
+            record_stream_timing(buffer);
+        }
         if (!gst_buffer_map(buffer, &map_, GST_MAP_READ)) {
             throw std::runtime_error("Failed to map a GStreamer buffer.");
         }
@@ -166,10 +260,46 @@ public:
             CV_8UC3,
             map_.data,
             static_cast<std::size_t>(GST_VIDEO_INFO_PLANE_STRIDE(&info, 0)));
-        return true;
+        return ReadStatus::Frame;
     }
 
-private:
+    // rtspsrc stamps each frame with the pipeline running time at which its
+    // packets arrived, so "now" minus that timestamp is how long the frame
+    // spent in depayloading, decoding, queues and conversion before the
+    // application got it. A gap of more than 1.5 frame intervals between
+    // timestamps means frames were lost or dropped on the way.
+    void record_stream_timing(GstBuffer* buffer) {
+        arrival_delay_ms_ = std::numeric_limits<double>::quiet_NaN();
+        const GstClockTime pts = GST_BUFFER_PTS(buffer);
+        const GstSegment* segment = gst_sample_get_segment(sample_);
+        GstClock* clock = gst_element_get_clock(pipeline_);
+        if (clock == nullptr) {
+            return;
+        }
+        const GstClockTime now =
+            gst_clock_get_time(clock) - gst_element_get_base_time(pipeline_);
+        gst_object_unref(clock);
+        if (!GST_CLOCK_TIME_IS_VALID(pts) || segment == nullptr) {
+            return;
+        }
+        const guint64 running =
+            gst_segment_to_running_time(segment, GST_FORMAT_TIME, pts);
+        if (GST_CLOCK_TIME_IS_VALID(running)) {
+            arrival_delay_ms_ =
+                (static_cast<double>(now) - static_cast<double>(running)) /
+                1e6;
+        }
+        if (previous_pts_ && pts > *previous_pts_ && frame_rate_ > 0.0) {
+            const double interval_frames =
+                static_cast<double>(pts - *previous_pts_) / 1e9 * frame_rate_;
+            if (interval_frames > 1.5) {
+                missed_frames_ +=
+                    static_cast<std::size_t>(std::lround(interval_frames)) - 1;
+            }
+        }
+        previous_pts_ = pts;
+    }
+
     void unmap_current() {
         if (mapped_) {
             gst_buffer_unmap(gst_sample_get_buffer(sample_), &map_);
@@ -217,6 +347,12 @@ private:
     GstSample* sample_ = nullptr;
     GstMapInfo map_{};
     bool mapped_ = false;
+    double frame_rate_ = 0.0;
+    bool live_ = false;
+    double arrival_delay_ms_ = std::numeric_limits<double>::quiet_NaN();
+    std::size_t missed_frames_ = 0;
+    std::optional<GstClockTime> previous_pts_;
+    std::optional<Clock::time_point> first_frame_time_;
 };
 
 std::string gst_version_string_owned() {
@@ -243,15 +379,17 @@ std::string pipeline_description(
     const Options& options,
     std::size_t request_count) {
     const bool gstreamer = options.source == "gstreamer";
+    const std::string input = is_rtsp(options.video_path) ? "RTSP input, " : "";
     if (!is_async(options)) {
-        return gstreamer ? "Stage B: GStreamer (avdec_h264 + queue + appsink) "
-                           "+ sequential OpenVINO inference"
-                         : "Stage A: OpenCV VideoCapture (FFmpeg) + "
-                           "sequential OpenVINO inference";
+        return input +
+               (gstreamer ? "Stage B: GStreamer (avdec_h264 + queue + appsink) "
+                            "+ sequential OpenVINO inference"
+                          : "Stage A: OpenCV VideoCapture (FFmpeg) + "
+                            "sequential OpenVINO inference");
     }
-    return std::string(gstreamer ? "Stage C: GStreamer (avdec_h264 + queue + "
-                                   "appsink)"
-                                 : "OpenCV VideoCapture (FFmpeg)") +
+    return input +
+           (gstreamer ? "Stage C: GStreamer (avdec_h264 + queue + appsink)"
+                      : "OpenCV VideoCapture (FFmpeg)") +
            " + asynchronous OpenVINO inference with " +
            std::to_string(request_count) + " infer requests";
 }
@@ -263,11 +401,15 @@ struct StageTimes {
     std::vector<double> inference;
     std::vector<double> postprocess;
     std::vector<double> frame;
+    // Live streams only: from the frame's arrival at the receiver until its
+    // detections are ready.
+    std::vector<double> latency;
 };
 
 struct RunSummary {
     std::size_t frames = 0;
     std::size_t detections = 0;
+    std::size_t missed_frames = 0;
     double wall_seconds = 0.0;
     double cpu_seconds = 0.0;
 
@@ -292,7 +434,9 @@ Options parse_options(int argc, char* argv[]) {
         "Usage: detect_person_video_openvino VIDEO [--model PATH] "
         "[--device CPU|GPU] [--source opencv|gstreamer] [--warmup N] "
         "[--requests N] [--hint LATENCY|THROUGHPUT] [--runs N] "
-        "[--output PATH] [--no-save]";
+        "[--frames N] [--output PATH] [--no-save]\n"
+        "VIDEO may be an rtsp:// URL; it needs --source gstreamer and "
+        "--frames N.";
     Options options;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
@@ -320,6 +464,8 @@ Options parse_options(int argc, char* argv[]) {
             options.warmup_iterations = std::stoul(argv[++index]);
         } else if (argument == "--runs" && index + 1 < argc) {
             options.runs = std::stoul(argv[++index]);
+        } else if (argument == "--frames" && index + 1 < argc) {
+            options.max_frames = std::stoul(argv[++index]);
         } else if (argument == "--output" && index + 1 < argc) {
             options.output_path = argv[++index];
         } else if (argument == "--no-save") {
@@ -334,6 +480,10 @@ Options parse_options(int argc, char* argv[]) {
     if (options.video_path.empty() || options.runs == 0) {
         throw std::invalid_argument(usage);
     }
+    const bool rtsp = is_rtsp(options.video_path);
+    if (rtsp && (options.source != "gstreamer" || options.max_frames == 0)) {
+        throw std::invalid_argument(usage);
+    }
     if (options.output_path.empty()) {
         // e.g. MOT17-04_1080p_gstreamer_async4_openvino_gpu.json
         std::string pipeline = options.source;
@@ -345,9 +495,13 @@ Options parse_options(int argc, char* argv[]) {
                 pipeline += "_" + lowercase(options.performance_hint);
             }
         }
+        // An RTSP URL is named after its stream path, e.g. rtsp_mot17_...
+        const std::string input =
+            rtsp ? "rtsp_" + options.video_path.filename().string()
+                 : options.video_path.stem().string();
         options.output_path =
             std::filesystem::path("results/yolo11n/video") /
-            (options.video_path.stem().string() + "_" + pipeline +
+            (input + "_" + pipeline +
              "_openvino_" + lowercase(options.device) + ".json");
     }
     return options;
@@ -395,16 +549,20 @@ double mean(const std::vector<double>& values) {
 void run_async(
     FrameSource& source,
     OpenVinoPersonDetector& detector,
+    std::size_t max_frames,
     StageTimes& times,
     RunSummary& run) {
     struct InFlight {
         std::size_t slot;
         Clock::time_point decode_start;
+        Clock::time_point decode_end;
         double decode_ms;
+        double arrival_delay_ms;
     };
     const std::size_t request_count = detector.request_count();
     std::deque<InFlight> in_flight;
     std::size_t next_slot = 0;
+    std::size_t started = 0;
     cv::Mat frame;
 
     const auto collect_oldest = [&]() {
@@ -417,23 +575,53 @@ void run_async(
         times.inference.push_back(result.inference_ms);
         times.postprocess.push_back(result.postprocess_ms);
         times.frame.push_back(elapsed_ms(oldest.decode_start, frame_end));
+        if (!std::isnan(oldest.arrival_delay_ms)) {
+            times.latency.push_back(
+                oldest.arrival_delay_ms +
+                elapsed_ms(oldest.decode_end, frame_end));
+        }
         run.detections += result.detections.size();
         ++run.frames;
     };
 
-    while (true) {
+    while (max_frames == 0 || started < max_frames) {
         const auto decode_start = Clock::now();
-        if (!source.read(frame)) {
+        // While no frame is ready, collect results that have finished, so a
+        // source slower than the device (a live stream) does not hold them
+        // back until the ring of requests is full. "decode" counts only the
+        // time spent waiting for the frame.
+        double decode_ms = 0.0;
+        ReadStatus status = ReadStatus::Timeout;
+        while (status == ReadStatus::Timeout) {
+            const auto wait_start = Clock::now();
+            if (in_flight.empty()) {
+                status = source.read(frame) ? ReadStatus::Frame
+                                            : ReadStatus::End;
+            } else {
+                status = source.read_for(frame, kResultPollInterval);
+            }
+            decode_ms += elapsed_ms(wait_start, Clock::now());
+            while (status == ReadStatus::Timeout && !in_flight.empty() &&
+                   detector.ready(in_flight.front().slot)) {
+                collect_oldest();
+            }
+        }
+        if (status == ReadStatus::End) {
             break;
         }
-        const double decode_ms = elapsed_ms(decode_start, Clock::now());
+        ++started;
+        const auto decode_end = Clock::now();
         // Slots are used in a ring, so when all are busy the next slot is
         // the oldest frame in flight.
         if (in_flight.size() == request_count) {
             collect_oldest();
         }
         detector.start(next_slot, frame);
-        in_flight.push_back({next_slot, decode_start, decode_ms});
+        in_flight.push_back({next_slot,
+                             decode_start,
+                             decode_end,
+                             decode_ms,
+                             source.arrival_delay_ms()});
         next_slot = (next_slot + 1) % request_count;
     }
     while (!in_flight.empty()) {
@@ -453,10 +641,10 @@ RunSummary run_once(
     const double cpu_start = process_cpu_seconds();
     const auto wall_start = Clock::now();
     if (is_async(options)) {
-        run_async(*source, detector, times, run);
+        run_async(*source, detector, options.max_frames, times, run);
     } else {
         // Sequential: decode, then detect() on the same thread.
-        while (true) {
+        while (options.max_frames == 0 || run.frames < options.max_frames) {
             const auto decode_start = Clock::now();
             if (!source->read(frame)) {
                 break;
@@ -470,13 +658,26 @@ RunSummary run_once(
             times.inference.push_back(result.inference_ms);
             times.postprocess.push_back(result.postprocess_ms);
             times.frame.push_back(elapsed_ms(decode_start, frame_end));
+            const double arrival_delay = source->arrival_delay_ms();
+            if (!std::isnan(arrival_delay)) {
+                times.latency.push_back(
+                    arrival_delay + elapsed_ms(decode_end, frame_end));
+            }
             run.detections += result.detections.size();
             ++run.frames;
         }
     }
+    const auto wall_end = Clock::now();
+    // A live stream is timed from its first frame, so connecting and waiting
+    // for a keyframe do not count; a file keeps the original timing.
+    const auto first_frame = source->first_frame_time();
+    const auto run_start = is_rtsp(options.video_path) && first_frame
+                               ? *first_frame
+                               : wall_start;
     run.wall_seconds =
-        std::chrono::duration<double>(Clock::now() - wall_start).count();
+        std::chrono::duration<double>(wall_end - run_start).count();
     run.cpu_seconds = process_cpu_seconds() - cpu_start;
+    run.missed_frames = source->missed_frames();
 
     if (run.frames == 0) {
         throw std::runtime_error("No frames were decoded.");
@@ -537,6 +738,11 @@ int main(int argc, char* argv[]) {
         const std::string device_name =
             ov::Core{}.get_property(options.device, ov::device::full_name);
 
+        const bool rtsp = is_rtsp(options.video_path);
+        int width = 0;
+        int height = 0;
+        double source_fps = 0.0;
+
         // Warm up the detector and the frame source (decoder and plugin
         // loading) on the first frame; every measured run reopens the video.
         {
@@ -545,6 +751,12 @@ int main(int argc, char* argv[]) {
             cv::Mat warmup_frame;
             if (!warmup_source->read(warmup_frame)) {
                 throw std::runtime_error("Failed to read the first frame.");
+            }
+            if (rtsp) {
+                // A stream has no container to probe; use the decoded caps.
+                width = warmup_frame.cols;
+                height = warmup_frame.rows;
+                source_fps = warmup_source->frame_rate();
             }
             for (std::size_t iteration = 0;
                  iteration < options.warmup_iterations;
@@ -563,13 +775,13 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Container metadata only; it does not depend on the frame source.
-        cv::VideoCapture probe(options.video_path.string(), cv::CAP_FFMPEG);
-        const int width = static_cast<int>(probe.get(cv::CAP_PROP_FRAME_WIDTH));
-        const int height =
-            static_cast<int>(probe.get(cv::CAP_PROP_FRAME_HEIGHT));
-        const double source_fps = probe.get(cv::CAP_PROP_FPS);
-        probe.release();
+        if (!rtsp) {
+            // Container metadata only; it does not depend on the frame source.
+            cv::VideoCapture probe(options.video_path.string(), cv::CAP_FFMPEG);
+            width = static_cast<int>(probe.get(cv::CAP_PROP_FRAME_WIDTH));
+            height = static_cast<int>(probe.get(cv::CAP_PROP_FRAME_HEIGHT));
+            source_fps = probe.get(cv::CAP_PROP_FPS);
+        }
         const std::string description =
             pipeline_description(options, detector.request_count());
         const std::string performance_mode = detector.performance_mode();
@@ -587,7 +799,11 @@ int main(int argc, char* argv[]) {
             std::cout << "Run " << index + 1 << '/' << options.runs << ": "
                       << run.fps() << " fps, " << run.frames << " frames, "
                       << run.detections << " detections, CPU "
-                      << run.cpu_cores() << " cores\n";
+                      << run.cpu_cores() << " cores";
+            if (rtsp) {
+                std::cout << ", " << run.missed_frames << " missed frames";
+            }
+            std::cout << '\n';
         }
 
         std::vector<double> fps_values;
@@ -633,6 +849,15 @@ int main(int argc, char* argv[]) {
         print_stage("inference", times.inference);
         print_stage("postprocess", times.postprocess);
         print_stage("frame total", times.frame);
+        const bool has_latency = !times.latency.empty();
+        if (has_latency) {
+            print_stage("latency", times.latency);
+            std::cout << "Latency: from a frame's arrival to its detections, "
+                         "max "
+                      << *std::max_element(
+                             times.latency.begin(), times.latency.end())
+                      << " ms\n";
+        }
 
         if (!options.save) {
             return 0;
@@ -699,6 +924,12 @@ int main(int argc, char* argv[]) {
         write_run_values(file, runs, [](const RunSummary& run) {
             return run.detections;
         });
+        if (rtsp) {
+            file << ",\n    \"missed_frames\": ";
+            write_run_values(file, runs, [](const RunSummary& run) {
+                return run.missed_frames;
+            });
+        }
         file << "\n  },\n"
              << "  \"summary\": {\n"
              << "    \"mean_fps\": " << mean(fps_values) << ",\n"
@@ -712,7 +943,16 @@ int main(int argc, char* argv[]) {
         write_stage(file, "preprocess", times.preprocess, false);
         write_stage(file, "inference", times.inference, false);
         write_stage(file, "postprocess", times.postprocess, false);
-        write_stage(file, "frame_total", times.frame, true);
+        write_stage(file, "frame_total", times.frame, !has_latency);
+        if (has_latency) {
+            file << "    \"latency\": {\"mean_ms\": " << mean(times.latency)
+                 << ", \"p50_ms\": " << percentile(times.latency, 0.50)
+                 << ", \"p95_ms\": " << percentile(times.latency, 0.95)
+                 << ", \"max_ms\": "
+                 << *std::max_element(
+                        times.latency.begin(), times.latency.end())
+                 << "}\n";
+        }
         file << "  },\n"
              << "  \"environment\": {\n"
              << "    \"openvino\": " << json_string(version.buildNumber)

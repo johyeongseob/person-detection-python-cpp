@@ -239,6 +239,63 @@ Throughput drops after 20 to 30 seconds, when the laptop lowers its power
 limit, and then stays roughly level. Pipeline C stays 24% ahead of pipeline D under
 continuous load.
 
+### RTSP Camera Input
+
+The results above read a file as fast as possible. A camera instead sends 30
+frames per second, so the question becomes whether a pipeline keeps up, and how
+long each frame waits for its detections. To test this without a camera, the
+recorded 1080p MOT17-04 video is streamed over RTSP in real time:
+[MediaMTX](https://github.com/bluenviron/mediamtx) v1.23.0 serves the stream,
+and ffmpeg loops the file into it at 30 fps, sending the H.264 data unchanged
+([`scripts/stream_rtsp.sh`](scripts/stream_rtsp.sh)). Server and pipeline run
+on the same laptop. The pipelines read the stream with `rtspsrc` over TCP;
+only the file reader is replaced, and decoding and everything after it are
+unchanged.
+
+- **Frames:** each run processes 1,050 frames, one full loop of the video.
+  Person detections are identical to the file input (17,481 for B and C, 17,574
+  for D), so every frame arrives and is decoded completely.
+- **Missed frames:** counted from gaps in the frame timestamps.
+- **Latency:** from a frame's arrival at the receiver until its detections are
+  ready. `rtspsrc` timestamps each frame from the time its data arrived. Encoding
+  and sending on the camera side are not included.
+- **Runs:** mean of 3 runs after 75 seconds idle, timed from the first frame,
+  so connecting and waiting for the first keyframe are excluded. One stream
+  (one camera) was measured; several streams at once were not.
+
+| 1080p, one RTSP stream | Frames per second | Missed frames | Latency (mean) | Latency (p95) | Latency (max) | CPU cores used |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B. Sequential inference | 30.02 | 0 | 45.7 ms | 50.1 ms | 58.5 ms | 0.6 |
+| C. THROUGHPUT hint, 4 requests, before the change below | 30.03 | 0 | 175.0 ms | 179.5 ms | 185.6 ms | 0.6 |
+| C. THROUGHPUT hint, 4 requests | 30.03 | 0 | **46.1 ms** | 50.4 ms | 78.4 ms | 0.5 |
+| D. DL Streamer, default settings | 30.00 | 0 | 45.5 ms | 50.1 ms | 62.5 ms | 0.6 |
+| D. DL Streamer, THROUGHPUT hint | 30.00 | 0 | 45.4 ms | 49.7 ms | 57.4 ms | 0.6 |
+
+- **All pipelines keep up** with one 30 fps camera, with no missed frames and a
+  latency of about 46 ms. Preprocessing, inference and postprocessing take
+  4 to 5 ms of it. The rest is the time before a frame reaches the detector:
+  depayloading, decoding, and the queue behind the decoder.
+- **Collecting results as soon as they finish:** pipeline C first collected a
+  result only when all 4 infer requests were in use. With a file, frames are
+  always ready, so this costs nothing. With a camera, a new frame comes only
+  every 33 ms, so each result waited for 3 more frames to arrive, and latency
+  rose to 175 ms. Pipeline C now checks for finished requests while it waits
+  for the next frame, which brought latency down to 46 ms (3.8x lower) with
+  the same 4 requests. File-input throughput did not change.
+- **DL Streamer start-up:** `gvadetect` compiles the model when the pipeline
+  starts. A file simply waits, but a camera keeps sending, so the frames that
+  arrive in the first 1.2 seconds queue up, and the first frames waited up to
+  1.25 seconds for their detections. The D results skip the first 3 seconds
+  of each run; the C++ pipelines compile the model before connecting.
+- **Not measured:** how many cameras one iGPU can serve at once. One stream
+  uses about 6% of pipeline C's 1080p file throughput (501.6 fps), so about 16
+  streams is only a theoretical upper bound; per-stream decoding on the CPU
+  would likely lower it.
+
+The pre-change result is kept in
+[`results/yolo11n/video/before_early_collection/`](results/yolo11n/video/before_early_collection/).
+Commands are in [`cpp/openvino/README.md`](cpp/openvino/README.md#rtsp-input).
+
 ### OpenVINO Version
 
 The video results were measured with OpenVINO 2026.5.0, the version DL

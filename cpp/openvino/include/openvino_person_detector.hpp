@@ -56,6 +56,9 @@ public:
     // afterwards. finish() waits for that request and postprocesses it.
     void start(std::size_t slot, const cv::Mat& image);
     OpenVinoDetectionResult finish(std::size_t slot);
+    // True when the request in `slot` has finished, so finish() will not
+    // wait. Does not block.
+    bool ready(std::size_t slot);
 
     std::size_t request_count() const;
     // Performance mode the model was compiled with, e.g. "LATENCY".

@@ -1,0 +1,56 @@
+{
+  "pipeline": {
+    "name": "gstreamer",
+    "infer_requests": 4,
+    "asynchronous": true,
+    "performance_mode": "THROUGHPUT",
+    "description": "RTSP input, Stage C: GStreamer (avdec_h264 + queue + appsink) + asynchronous OpenVINO inference with 4 infer requests",
+    "decoder": "rtspsrc location=\"rtsp://127.0.0.1:8554/mot17\" protocols=tcp ! rtph264depay wait-for-keyframe=true ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! video/x-raw,format=BGR ! appsink name=sink sync=false drop=false max-buffers=4"
+  },
+  "video": {
+    "path": "rtsp://127.0.0.1:8554/mot17",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.000000,
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "confidence_threshold": 0.250000,
+    "nms_iou_threshold": 0.700000,
+    "max_detections": 100
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_iterations": 10,
+    "fps": [30.031820, 30.025816, 30.025551],
+    "wall_seconds": [34.962916, 34.969908, 34.970216],
+    "cpu_cores_used": [0.566881, 0.591117, 0.598128],
+    "detections": [17481, 17481, 17481],
+    "missed_frames": [0, 0, 0]
+  },
+  "summary": {
+    "mean_fps": 30.027729,
+    "mean_cpu_cores_used": 0.585376,
+    "persons_per_frame": 16.648571
+  },
+  "stage_times": {
+    "decode": {"mean_ms": 33.200959, "p50_ms": 31.682222, "p95_ms": 38.628122},
+    "preprocess": {"mean_ms": 0.595342, "p50_ms": 0.584985, "p95_ms": 0.727733},
+    "inference": {"mean_ms": 132.008407, "p50_ms": 131.842084, "p95_ms": 138.549372},
+    "postprocess": {"mean_ms": 0.417264, "p50_ms": 0.403911, "p95_ms": 0.497141},
+    "frame_total": {"mean_ms": 166.641779, "p50_ms": 166.563926, "p95_ms": 171.752290},
+    "latency": {"mean_ms": 175.045244, "p50_ms": 173.949691, "p95_ms": 179.507018, "max_ms": 185.550924}
+  },
+  "environment": {
+    "openvino": "2026.5.0-23836-f36b4c17f38-releases/2026/5",
+    "opencv": "4.6.0",
+    "gstreamer": "GStreamer 1.24.2"
+  }
+}
