@@ -3,7 +3,9 @@
 An end-to-end **person-detection** project using YOLO11n and COCO val2017. The
 same person-detection task is evaluated with **Python/PyTorch** on CPU, **C++/ONNX Runtime** on CPU, and **C++/OpenVINO** on an Intel integrated GPU (iGPU).
 The OpenVINO detector is then extended to **video**, where each stage of the
-frame pipeline is profiled and optimized on the iGPU.
+frame pipeline is profiled and optimized on the iGPU. The same model also
+runs in the browser with ONNX Runtime Web: try the
+[live demo](https://johyeongseob.com/person-detection-python-cpp/).
 
 ## YOLO11n Runtime Comparison
 
@@ -71,6 +73,16 @@ The OpenVINO C++ detector processes video frames on the Intel Arc B390 iGPU.
 The frame pipeline is changed one step at a time, and each step is measured
 against the previous one. The last pipeline replaces the C++ detector with
 Intel's DL Streamer for comparison.
+
+![YOLO11n person detection on four Intel sample videos](images/video_demo.gif)
+
+The OpenVINO C++ detector on the iGPU, with boxes for the `person` class at a
+confidence threshold of **0.25**. Clips from the Intel IoT DevKit
+[sample videos](https://github.com/intel-iot-devkit/sample-videos)
+(`classroom`, `worker-zone-detection`, `people-detection`, and
+`person-bicycle-car-detection`), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); detection boxes were
+added, and the clips were trimmed and scaled.
 
 - **Video:** MOT17-04, a single sequence of 1,050 frames at 30 fps (a crowded
   street at night, filmed from a fixed high viewpoint). It is encoded to H.264
@@ -266,6 +278,107 @@ OpenVINO 2026.2.1, before the final video measurement, and are kept as
 originally reported. Commands to prepare the videos and run the benchmark are
 in [`cpp/openvino/README.md`](cpp/openvino/README.md#video-benchmark).
 
+## Browser Demo
+
+**Live demo:** <https://johyeongseob.com/person-detection-python-cpp/>
+
+The same YOLO11n model also runs in the browser with
+[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) 1.31.1: on the
+visitor's GPU through WebGPU, or on the CPU through WebAssembly (WASM) when
+WebGPU is not available. Videos, images, and the webcam stream stay on the
+device and are not uploaded.
+
+- **Processing:** preprocessing and post-processing are rewritten in
+  JavaScript after the C++ detector: letterbox resize with gray (114) padding,
+  the `person` class only, confidence threshold **0.25**, and NMS IoU
+  threshold **0.70**.
+- **Inputs:** the four Intel sample videos, a local video or image file, or a
+  webcam.
+- **Display:** the video plays at its own frame rate, and the boxes of the
+  latest detection are drawn over it until the next detection replaces them.
+  When detection is slower than the video, the frames in between are not
+  detected.
+
+### Check Against the C++ Detector
+
+The browser detector was compared with the C++ ONNX Runtime detector on the
+first 50 COCO val2017 images in file-name order. A box matches when its IoU
+with a C++ box is at least 0.5; an image passes when every box matches with
+score differences up to 0.001 and coordinate differences up to 0.5 px.
+
+| Backend | Images passed | Person boxes (C++ / browser / matched) | Max score difference | Max box difference |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 44 / 50 | 139 / 139 / 139 | 0.012 | 1.6 px |
+| WASM | 44 / 50 | 139 / 139 / 139 | 0.012 | 1.6 px |
+
+Both backends differ on the same 6 images, so the differences come from the
+input rather than the backend. On 2 images, the browser applies the JPEG color
+profile and decodes different pixels. On the other 4, the decoded pixels are
+identical, so the difference arises in the 640 x 640 resize; OpenCV computes
+the bilinear resize in fixed-point arithmetic and the demo in floating point.
+
+### Reference Speed
+
+Measured on the development laptop (Intel Core Ultra X7 358H, Intel Arc B390
+iGPU, Chromium-based browser). Browser speed depends on the device and
+browser, and it is not comparable with the native video benchmark above,
+which uses a different engine and controlled measurement conditions.
+
+One 1080p MOT17-04 frame, median of 20 runs:
+
+| Backend | Preprocess | Inference | Postprocess |
+| --- | ---: | ---: | ---: |
+| WebGPU | 2.8 ms | 13.4 ms | 0.6 ms |
+| WASM (1 thread) | 2.7 ms | 183.1 ms | 0.5 ms |
+
+Sample videos with WebGPU (detections per second and latency from copying a
+frame to drawing its boxes, averaged over 30 frames):
+
+| Video | Video frame rate | Detections per second | Latency |
+| --- | ---: | ---: | ---: |
+| `classroom` (1080p) | 30 | 29 | 32 ms |
+| `worker-zone-detection` (1080p) | 60 | 35 | 29 ms |
+| `people-detection` (768 x 432) | 12 | 12 | 24 ms |
+
+With WASM, `people-detection` was detected about 6 times per second with
+about 190 ms latency. GitHub Pages cannot send the cross-origin isolation
+headers that multithreaded WASM requires, so WASM runs on one thread.
+
+Overlapping the next frame's copy and preprocessing with the current
+inference, as in pipeline C, was tried and reverted: in the browser both the
+frame read-back from the video and WebGPU inference use the GPU. Inference
+rose from about 15 ms to 24 ms, and the 1080p `classroom` video was detected
+only about 10 times per second.
+
+### Run Locally
+
+Copy the model and the sample videos into `browser-demo/assets/`, then serve
+the folder:
+
+```bash
+bash scripts/prepare_browser_demo.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory browser-demo
+```
+
+Open <http://127.0.0.1:8000/>. WebGPU and the webcam need a secure context,
+which `localhost` and `127.0.0.1` provide.
+
+To repeat the check against the C++ detector, build the C++ programs
+([`cpp/README.md`](cpp/README.md)), put COCO val2017 images in
+`datasets/coco/val2017/`, record the C++ detections, and serve the repository
+root:
+
+```bash
+python3 evaluation/create_browser_demo_reference.py
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8000/browser-demo/compare.html> and run the check.
+
+The [`Browser Demo`](.github/workflows/browser-demo.yml) workflow builds the
+site with `scripts/prepare_browser_demo.sh --site` on each push to `main`
+and publishes it to GitHub Pages.
+
 ## Repository Layout
 
 ```text
@@ -275,6 +388,7 @@ in [`cpp/openvino/README.md`](cpp/openvino/README.md#video-benchmark).
 |-- cpp/                     C++17, CMake, and C++ documentation
 |-- docker/                  Reproducible container definitions
 |-- web/                     Browser interface for the C++ HTTP server
+|-- browser-demo/            In-browser demo with ONNX Runtime Web
 |-- evaluation/              Shared COCO evaluation and comparison tools
 |-- datasets/                Downloaded data and dataset utilities
 |-- models/                  Models shared by Python and C++
@@ -428,7 +542,9 @@ external model file are still required.
 This project uses Ultralytics YOLO11, the Microsoft COCO dataset, and the
 MOT17 benchmark. MOT17 is distributed under the
 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) license;
-only MOT17-04 is used, for non-commercial benchmarking.
+only MOT17-04 is used, for non-commercial benchmarking. The video demo uses the
+Intel IoT DevKit [sample videos](https://github.com/intel-iot-devkit/sample-videos),
+licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ```bibtex
 @software{yolo11_ultralytics,

@@ -1,0 +1,188 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #111827;
+  color: #f9fafb;
+}
+
+main {
+  width: min(900px, calc(100% - 32px));
+  margin: 48px auto;
+}
+
+.card {
+  padding: 24px;
+  background: #1f2937;
+  border: 1px solid #374151;
+  border-radius: 16px;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+p {
+  color: #d1d5db;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+input {
+  flex: 1;
+  min-width: 240px;
+  padding: 10px;
+  background: #111827;
+  border: 1px solid #4b5563;
+  border-radius: 8px;
+}
+
+.backend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d1d5db;
+}
+
+select {
+  padding: 10px;
+  color: #f9fafb;
+  background: #111827;
+  border: 1px solid #4b5563;
+  border-radius: 8px;
+}
+
+#status {
+  min-height: 24px;
+}
+
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 0;
+  color: #d1d5db;
+  font-size: 14px;
+}
+
+.times div {
+  display: flex;
+  gap: 6px;
+}
+
+.times dt {
+  color: #9ca3af;
+}
+
+.times dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Video mode: the video plays and the canvas with boxes lies over it.
+   Image mode: the video is hidden and the canvas shows the image. */
+.stage {
+  position: relative;
+  max-width: 100%;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.stage[hidden] {
+  display: none;
+}
+
+.stage video,
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.stage[data-mode="video"] canvas {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+.stage[data-mode="image"] video {
+  display: none;
+}
+
+button {
+  padding: 10px 18px;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  background: #2563eb;
+  border: 0;
+  border-radius: 8px;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.results {
+  width: 100%;
+  margin-top: 16px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.results th,
+.results td {
+  padding: 6px 8px;
+  text-align: right;
+  border-bottom: 1px solid #374151;
+}
+
+.results th:first-child,
+.results td:first-child {
+  text-align: left;
+}
+
+.results th {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.results tr.failed td {
+  color: #fca5a5;
+}
+
+
+.card + .card {
+  margin-top: 24px;
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 20px;
+}
+
+a {
+  color: #93c5fd;
+}
+
+ul {
+  padding-left: 20px;
+  color: #d1d5db;
+  line-height: 1.6;
+}
+
+code {
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 0.95em;
+}

@@ -83,12 +83,13 @@ cpp/openvino/
 |   |-- openvino_person_detector.cpp
 |   |-- detect_person_image_openvino.cpp
 |   |-- detect_person_video_openvino.cpp
+|   |-- annotate_person_video_openvino.cpp
 |   `-- evaluate_coco_person_openvino.cpp
 `-- README.md
 ```
 
-The device query, single-image detector, video benchmark, and full COCO
-evaluator are implemented.
+The device query, single-image detector, video benchmark, video annotator, and
+full COCO evaluator are implemented.
 
 OpenVINO build artifacts are generated separately from the ONNX Runtime
 build:
@@ -241,3 +242,23 @@ A ground-truth reference video for visual comparison can be created with:
 ```bash
 .venv/bin/python evaluation/create_video_mot17_gt.py
 ```
+
+### Demo GIF
+
+The README demo GIF shows detections on four Intel sample videos
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+`annotate_person_video_openvino` draws the detections on every frame and saves
+the video under `outputs/yolo11n/videos/`. Frames wider than 960 pixels are
+scaled down after detection so the boxes stay readable. It is not a benchmark.
+
+```bash
+bash scripts/prepare_video_samples.sh
+for video in classroom worker-zone-detection people-detection person-bicycle-car-detection; do
+  ./cpp/build-openvino/annotate_person_video_openvino \
+    datasets/videos/intel_sample_videos/${video}.mp4
+done
+.venv/bin/python evaluation/create_video_demo_gif.py
+```
+
+The last command combines a 6-second clip of each video into a 2x2 grid and
+saves `images/video_demo.gif`.

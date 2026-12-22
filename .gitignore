@@ -21,6 +21,7 @@ images/*
 !images/comparison.gif
 !images/detection_http.png
 !images/video_throughput.png
+!images/video_demo.gif
 
 # Downloaded model weights
 models/
@@ -31,3 +32,6 @@ cpp/build-openvino/
 
 # Downloaded C++ SDKs
 cpp/third_party/
+
+# Browser demo model and sample videos, created by scripts/prepare_browser_demo.sh
+browser-demo/assets/

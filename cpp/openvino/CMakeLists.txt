@@ -109,3 +109,18 @@ target_compile_options(detect_person_video_openvino PRIVATE
     -Wextra
     -Wpedantic
 )
+
+add_executable(annotate_person_video_openvino
+    src/annotate_person_video_openvino.cpp
+)
+
+target_link_libraries(annotate_person_video_openvino PRIVATE
+    openvino_person_detector
+    person_visualization
+)
+
+target_compile_options(annotate_person_video_openvino PRIVATE
+    -Wall
+    -Wextra
+    -Wpedantic
+)

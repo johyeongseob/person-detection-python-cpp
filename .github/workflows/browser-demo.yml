@@ -1,0 +1,69 @@
+name: Browser Demo
+
+# Publishes browser-demo/ to GitHub Pages. With the user site's custom domain,
+# the demo is served at https://johyeongseob.com/person-detection-python-cpp/.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "browser-demo/**"
+      - "scripts/prepare_browser_demo.sh"
+      - "scripts/prepare_video_samples.sh"
+      - "scripts/prepare_yolo11n.sh"
+      - "python/requirements.txt"
+      - ".github/workflows/browser-demo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push waits instead of cancelling.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v5
+
+      # The model is exported with the pinned Python packages; reuse it until
+      # those packages or the export script change.
+      - name: Restore the YOLO11n model
+        uses: actions/cache@v4
+        with:
+          path: models/yolo11n
+          key: yolo11n-${{ hashFiles('python/requirements.txt', 'scripts/prepare_yolo11n.sh') }}
+
+      - name: Restore the sample videos
+        uses: actions/cache@v4
+        with:
+          path: datasets/videos/intel_sample_videos
+          key: intel-sample-videos-${{ hashFiles('scripts/prepare_video_samples.sh') }}
+
+      - name: Build the demo site
+        run: bash scripts/prepare_browser_demo.sh --site _site
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

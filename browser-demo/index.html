@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YOLO11n Person Detection in the Browser</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <div class="card">
+      <h1>YOLO11n Person Detection in the Browser</h1>
+      <p>
+        The YOLO11n model runs in this browser with ONNX Runtime Web.
+        Videos, images, and the webcam stream stay on this device and are not
+        uploaded.
+      </p>
+      <div class="controls">
+        <select id="sample" aria-label="Sample video">
+          <option value="classroom">Sample: classroom</option>
+          <option value="worker-zone-detection">Sample: worker-zone-detection</option>
+          <option value="people-detection">Sample: people-detection</option>
+          <option value="person-bicycle-car-detection">Sample: person-bicycle-car-detection</option>
+        </select>
+        <input id="file" type="file" accept="video/*,image/*" aria-label="Open a video or image">
+        <button id="webcam" type="button">Webcam</button>
+        <button id="pause" type="button">Pause</button>
+        <label class="backend">
+          Backend
+          <select id="backend">
+            <option value="auto">Auto (WebGPU, else WASM)</option>
+            <option value="webgpu">WebGPU</option>
+            <option value="wasm">WASM (CPU)</option>
+          </select>
+        </label>
+      </div>
+      <div id="status">Loading the model...</div>
+      <dl id="stats" class="times"></dl>
+      <div id="stage" class="stage" hidden>
+        <video id="video" muted playsinline loop></video>
+        <canvas id="canvas"></canvas>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2>How this demo works</h2>
+      <ul>
+        <li>
+          YOLO11n (ONNX, 640&times;640 input) runs with
+          <a href="https://onnxruntime.ai/docs/tutorials/web/">ONNX Runtime Web</a>
+          1.31.1: on the device's GPU through WebGPU, or on the CPU through
+          WebAssembly (WASM) when WebGPU is not available.
+        </li>
+        <li>
+          Preprocessing and post-processing follow the repository's C++
+          detector: letterbox resize with gray padding, the <code>person</code>
+          class only, confidence threshold <strong>0.25</strong>, and NMS IoU
+          threshold <strong>0.70</strong>.
+        </li>
+        <li>
+          Checked against the C++ ONNX Runtime detector on 50 COCO val2017
+          images: both find the same 139 person boxes. On 44 images, scores
+          and boxes agree within 0.001 and 0.5 px; on the other 6, scores
+          differ by at most 0.012 and boxes by at most 1.6 px, from browser
+          color management and resize rounding.
+        </li>
+        <li>
+          The video plays at its own frame rate. The boxes of the latest
+          detection are drawn over it until the next detection replaces them;
+          when detection is slower than the video, the frames in between are
+          not detected.
+        </li>
+        <li>
+          Speed depends on the visitor's device and browser. For reference,
+          on the development laptop (Intel Core Ultra X7 358H, Intel Arc B390
+          iGPU, Chromium-based browser, WebGPU), the 1080p
+          <code>classroom</code> video was detected at about 29 frames per
+          second with about 32 ms latency.
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Native pipeline benchmark</h2>
+      <p>
+        The same model also runs natively as an OpenVINO C++ video pipeline on
+        the Intel Arc B390 iGPU, optimized and measured one step at a time
+        (pipelines A to D). Those results come from a different engine and
+        controlled measurement conditions, so they are not comparable with the
+        browser numbers above. See the
+        <a href="https://github.com/johyeongseob/person-detection-python-cpp#video-pipeline-benchmark-intel-igpu">video pipeline benchmark</a>
+        in the project README.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Credits and licenses</h2>
+      <ul>
+        <li>
+          <a href="https://github.com/ultralytics/ultralytics">Ultralytics YOLO11</a>,
+          <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>.
+          The source of this demo is public in the
+          <a href="https://github.com/johyeongseob/person-detection-python-cpp">project repository</a>.
+        </li>
+        <li>
+          <a href="https://github.com/microsoft/onnxruntime">ONNX Runtime Web</a>,
+          MIT License.
+        </li>
+        <li>
+          Sample videos: Intel IoT DevKit
+          <a href="https://github.com/intel-iot-devkit/sample-videos">sample videos</a>,
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+          They are played unchanged; the boxes are drawn in the browser.
+        </li>
+        <li>
+          MOT17-04 is used only for the native benchmark, under
+          <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>,
+          and is not part of this demo.
+        </li>
+      </ul>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
