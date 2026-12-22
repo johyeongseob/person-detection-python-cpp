@@ -193,6 +193,14 @@ public:
             elapsed_ms(inference_end, Clock::now())};
     }
 
+    bool ready(std::size_t index) {
+        Slot& slot = slots_.at(index);
+        if (!slot.busy) {
+            throw std::logic_error("The infer request was not started.");
+        }
+        return slot.request.wait_for(std::chrono::milliseconds(0));
+    }
+
     std::size_t request_count() const {
         return slots_.size();
     }
@@ -414,6 +422,10 @@ void OpenVinoPersonDetector::start(std::size_t slot, const cv::Mat& image) {
 
 OpenVinoDetectionResult OpenVinoPersonDetector::finish(std::size_t slot) {
     return implementation_->finish(slot);
+}
+
+bool OpenVinoPersonDetector::ready(std::size_t slot) {
+    return implementation_->ready(slot);
 }
 
 std::size_t OpenVinoPersonDetector::request_count() const {

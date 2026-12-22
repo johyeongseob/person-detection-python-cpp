@@ -1,0 +1,83 @@
+{
+  "pipeline": {
+    "name": "dlstreamer",
+    "infer_requests": "DL Streamer default",
+    "asynchronous": true,
+    "performance_mode": "LATENCY (DL Streamer default)",
+    "pre_process_backend": "DL Streamer default",
+    "description": "RTSP input, Stage D: GStreamer (avdec_h264 + queue) + DL Streamer gvadetect",
+    "decoder": "rtspsrc location=\"rtsp://127.0.0.1:8554/MOT17-04_1080p\" protocols=tcp ! rtph264depay wait-for-keyframe=true ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! gvadetect name=detect model=models/yolo11n/openvino/yolo11n.xml device=GPU threshold=0.25 ! fakesink sync=false",
+    "input_format": "I420"
+  },
+  "video": {
+    "path": "rtsp://127.0.0.1:8554/MOT17-04_1080p",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "confidence_threshold": 0.25,
+    "nms_iou_threshold": 0.7
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_frames_excluded": 90,
+    "fps": [
+      30.000343999880222,
+      30.000419514615356,
+      30.00011351386752
+    ],
+    "wall_seconds": [
+      31.99963307100188,
+      31.999552524001047,
+      31.999878918999457
+    ],
+    "cpu_cores_used": [
+      0.6204012701005147,
+      0.6249560516510474,
+      0.6259828373321337
+    ],
+    "missed_frames": [
+      0,
+      0,
+      0
+    ]
+  },
+  "detections": {
+    "persons": 17574,
+    "all_classes": 19311,
+    "counted_in": "one extra untimed run with gvametapublish"
+  },
+  "summary": {
+    "mean_fps": 30.0002923427877,
+    "mean_cpu_cores_used": 0.6237800530278986,
+    "persons_per_frame": 16.737142857142857
+  },
+  "stage_times": {
+    "frame_total": {
+      "mean_ms": 5.079521994096265,
+      "p50_ms": 4.9588020010560285,
+      "p95_ms": 5.618047998723341
+    },
+    "latency": {
+      "mean_ms": 45.54554097430555,
+      "p50_ms": 44.165586,
+      "p95_ms": 50.067493,
+      "max_ms": 62.511837
+    }
+  },
+  "environment": {
+    "openvino": "2026.5.0-23836-73088206582-refs/pull/5364/head",
+    "dlstreamer": "2026.3.0",
+    "gstreamer": "GStreamer 1.28.8",
+    "python": "3.12.3"
+  }
+}

@@ -191,6 +191,7 @@ Other options:
 | `--hint LATENCY\|THROUGHPUT` | device default | OpenVINO performance hint |
 | `--runs N` | `3` | Number of measured runs |
 | `--warmup N` | `10` | Warm-up inferences before measuring |
+| `--frames N` | whole video | Frames per run; required for an `rtsp://` URL |
 | `--output PATH` | derived from the video name | JSON output path |
 | `--no-save` | off | Print the summary without saving JSON |
 
@@ -231,7 +232,7 @@ python3 scripts/benchmark_video_dlstreamer.py datasets/videos/mot17/MOT17-04_108
 Results are saved as
 `results/yolo11n/video/MOT17-04_1080p_dlstreamer[_throughput]_openvino_gpu.json`.
 The script accepts `--hint`, `--nireq`, `--backend`, `--runs`, `--warmup`,
-`--output`, and `--no-save`; `--help` describes them.
+`--frames`, `--no-count`, `--output`, and `--no-save`; `--help` describes them.
 
 The README results were measured after 75 seconds idle for each setting,
 because the laptop lowers its power limit under continuous load. The
@@ -241,6 +242,55 @@ A ground-truth reference video for visual comparison can be created with:
 
 ```bash
 .venv/bin/python evaluation/create_video_mot17_gt.py
+```
+
+### RTSP Input
+
+Both benchmarks also read an `rtsp://` URL, so a recorded video can stand in
+for a 30 fps camera. Download [MediaMTX](https://github.com/bluenviron/mediamtx)
+(v1.23.0 was used) outside the repository and start it from its own folder,
+because it writes TLS files to the current directory:
+
+```bash
+mkdir -p ~/tools/mediamtx && cd ~/tools/mediamtx
+curl -fL https://github.com/bluenviron/mediamtx/releases/download/v1.23.0/mediamtx_v1.23.0_linux_amd64.tar.gz | tar xz
+./mediamtx
+```
+
+In a second terminal, stream MOT17-04 in a loop at its real frame rate. The
+default path is the file name, here `rtsp://127.0.0.1:8554/MOT17-04_1080p`:
+
+```bash
+bash scripts/stream_rtsp.sh 1080p
+```
+
+In a third terminal, run the pipelines on the stream. A stream has no end, so
+`--frames` sets how many frames each run processes (1,050 is one loop):
+
+```bash
+url=rtsp://127.0.0.1:8554/MOT17-04_1080p
+./cpp/build-openvino/detect_person_video_openvino $url --source gstreamer --frames 1050
+./cpp/build-openvino/detect_person_video_openvino $url --source gstreamer --frames 1050 \
+  --requests 0 --hint THROUGHPUT
+
+source /opt/intel/dlstreamer/scripts/setup_dls_env.sh
+python3 scripts/benchmark_video_dlstreamer.py $url --frames 1050
+python3 scripts/benchmark_video_dlstreamer.py $url --frames 1050 --hint THROUGHPUT
+```
+
+RTSP input needs `--source gstreamer`. The results add missed frames and the
+latency from a frame's arrival to its detections, and are saved as
+`results/yolo11n/video/rtsp_MOT17-04_1080p_*.json`. For a stream, the DL
+Streamer script skips the first 90 frames instead of 10, because `gvadetect`
+compiles the model after the stream has started.
+
+[`scripts/benchmark_rtsp_streams.py`](../../scripts/benchmark_rtsp_streams.py)
+runs several streams at once, one pipeline process per stream, and reports
+whether every stream keeps 30 fps without missed frames. It was only tried
+with 1 and 2 streams, and no results from it are reported:
+
+```bash
+python3 scripts/benchmark_rtsp_streams.py --pipeline C --streams 1,2,4,8
 ```
 
 ### Demo GIF
