@@ -8,7 +8,7 @@ Arc B390 integrated GPU on Ubuntu 24.04 under WSL 2.
 - WSL 2
 - **Ubuntu 24.04**
 - Intel Arc B390 integrated GPU
-- OpenVINO C++ Runtime
+- OpenVINO C++ Runtime 2026.5.0
 - Intel OpenCL/Level Zero compute runtime
 
 Start Ubuntu 24.04 from PowerShell:
@@ -22,11 +22,13 @@ building, or running the C++ programs:
 
 ```bash
 cd /mnt/c/Users/YOUR_WINDOWS_USERNAME/Desktop/detection
-source /opt/intel/openvino_2026/setupvars.sh
+source /opt/intel/openvino/setupvars.sh
 ```
 
 This command applies the OpenVINO CMake and shared-library paths to the current
-shell. It does not reinstall OpenVINO.
+shell. It does not reinstall OpenVINO. `/opt/intel/openvino` is the OpenVINO
+2026.5.0 archive that DL Streamer also uses (see [DL Streamer](#dl-streamer)).
+The COCO image results were measured with OpenVINO 2026.2.1.
 
 GPU availability must first be verified through the Intel compute runtime:
 
@@ -80,12 +82,14 @@ cpp/openvino/
 |   |-- list_openvino_devices.cpp
 |   |-- openvino_person_detector.cpp
 |   |-- detect_person_image_openvino.cpp
+|   |-- detect_person_video_openvino.cpp
+|   |-- annotate_person_video_openvino.cpp
 |   `-- evaluate_coco_person_openvino.cpp
 `-- README.md
 ```
 
-The device query, single-image detector, and full COCO evaluator are
-implemented.
+The device query, single-image detector, video benchmark, video annotator, and
+full COCO evaluator are implemented.
 
 OpenVINO build artifacts are generated separately from the ONNX Runtime
 build:
@@ -123,3 +127,138 @@ results/yolo11n/openvino_gpu_coco_person_metrics.json
 ```
 
 Accuracy is calculated by the shared tools under `evaluation/`.
+
+## Video Benchmark
+
+The video benchmark also needs the GStreamer development packages:
+
+```bash
+sudo apt install -y ffmpeg libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+Create the OpenVINO IR from the ONNX model, then download MOT17-04 and encode
+it at 1080p, 720p, and 480p. Only the MOT17-04 files are fetched from the
+official MOT17 archive:
+
+```bash
+bash scripts/prepare_yolo11n.sh
+.venv/bin/python -m pip install openvino==2026.5.0 remotezip
+.venv/bin/python scripts/prepare_yolo11n_openvino.py
+.venv/bin/python scripts/prepare_video_mot17.py
+```
+
+Run the two pipelines on the iGPU. `--source opencv` decodes with OpenCV
+`VideoCapture` (FFmpeg backend), and `--source gstreamer` decodes with a
+GStreamer pipeline that hands frames to the detector through `appsink`:
+
+```bash
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source opencv
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer
+```
+
+Pipeline C adds asynchronous inference. `--requests` sets how many infer
+requests are kept in flight, and `--requests 0` uses the number OpenVINO
+recommends for the chosen performance hint:
+
+```bash
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer --requests 2
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer \
+  --requests 0 --hint THROUGHPUT
+```
+
+Each command processes the video 3 times and prints per-stage times and frame
+latency. The summary is saved as JSON, named after the pipeline:
+
+```text
+results/yolo11n/video/MOT17-04_1080p_opencv_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_async2_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_asyncauto_throughput_openvino_gpu.json
+```
+
+Other options:
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--device CPU\|GPU` | `GPU` | OpenVINO device |
+| `--source opencv\|gstreamer` | `opencv` | Frame decoder |
+| `--requests N` | `1` | Infer requests in flight; `1` is sequential, `0` is OpenVINO's recommendation |
+| `--hint LATENCY\|THROUGHPUT` | device default | OpenVINO performance hint |
+| `--runs N` | `3` | Number of measured runs |
+| `--warmup N` | `10` | Warm-up inferences before measuring |
+| `--output PATH` | derived from the video name | JSON output path |
+| `--no-save` | off | Print the summary without saving JSON |
+
+### DL Streamer
+
+Pipeline D runs the same video through DL Streamer's `gvadetect` element.
+DL Streamer 2026.3.0 is installed from Intel's apt repository and uses the
+OpenVINO 2026.5.0 archive in `/opt/intel/openvino`:
+
+```bash
+sudo -E wget -qO- https://apt.repos.intel.com/edgeai/dlstreamer/GPG-PUB-KEY-INTEL-DLS.gpg \
+  | sudo tee /usr/share/keyrings/dls-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/dls-archive-keyring.gpg] https://apt.repos.intel.com/edgeai/dlstreamer/ubuntu24 ubuntu24 main" \
+  | sudo tee /etc/apt/sources.list.d/intel-dlstreamer.list
+cd /tmp && wget -qO- https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5/linux/openvino_genai_ubuntu24_2026.5.0.0_x86_64.tar.gz | tar -xz
+sudo mv openvino_genai_ubuntu24_2026.5.0.0_x86_64 /opt/intel/openvino_genai
+sudo ln -sfn /opt/intel/openvino_genai /opt/intel/openvino
+echo "/opt/intel/openvino/runtime/lib/intel64" | sudo tee /etc/ld.so.conf.d/openvino.conf > /dev/null
+sudo ldconfig
+sudo apt update && sudo apt-get install -y intel-dlstreamer=2026.3.0
+```
+
+The official guide also runs `DLS_install_prerequisites.sh`. It was skipped
+here because it installs GPU driver packages, which would have replaced the
+compute runtime used for pipelines A to C.
+
+`gvadetect` reads preprocessing settings, class labels, and thresholds from the
+`model_info` that `scripts/prepare_yolo11n_openvino.py` stores in the IR. Run
+the benchmark with the system Python inside the DL Streamer environment:
+
+```bash
+source /opt/intel/dlstreamer/scripts/setup_dls_env.sh
+python3 scripts/benchmark_video_dlstreamer.py datasets/videos/mot17/MOT17-04_1080p.mp4
+python3 scripts/benchmark_video_dlstreamer.py datasets/videos/mot17/MOT17-04_1080p.mp4 \
+  --hint THROUGHPUT
+```
+
+Results are saved as
+`results/yolo11n/video/MOT17-04_1080p_dlstreamer[_throughput]_openvino_gpu.json`.
+The script accepts `--hint`, `--nireq`, `--backend`, `--runs`, `--warmup`,
+`--output`, and `--no-save`; `--help` describes them.
+
+The README results were measured after 75 seconds idle for each setting,
+because the laptop lowers its power limit under continuous load. The
+`*_sustained_*` files come from `--runs 60`.
+
+A ground-truth reference video for visual comparison can be created with:
+
+```bash
+.venv/bin/python evaluation/create_video_mot17_gt.py
+```
+
+### Demo GIF
+
+The README demo GIF shows detections on four Intel sample videos
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+`annotate_person_video_openvino` draws the detections on every frame and saves
+the video under `outputs/yolo11n/videos/`. Frames wider than 960 pixels are
+scaled down after detection so the boxes stay readable. It is not a benchmark.
+
+```bash
+bash scripts/prepare_video_samples.sh
+for video in classroom worker-zone-detection people-detection person-bicycle-car-detection; do
+  ./cpp/build-openvino/annotate_person_video_openvino \
+    datasets/videos/intel_sample_videos/${video}.mp4
+done
+.venv/bin/python evaluation/create_video_demo_gif.py
+```
+
+The last command combines a 6-second clip of each video into a 2x2 grid and
+saves `images/video_demo.gif`.
