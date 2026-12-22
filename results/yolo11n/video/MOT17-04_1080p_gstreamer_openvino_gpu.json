@@ -1,6 +1,9 @@
 {
   "pipeline": {
     "name": "gstreamer",
+    "infer_requests": 1,
+    "asynchronous": false,
+    "performance_mode": "LATENCY",
     "description": "Stage B: GStreamer (avdec_h264 + queue + appsink) + sequential OpenVINO inference",
     "decoder": "filesrc location=\"datasets/videos/mot17/MOT17-04_1080p.mp4\" ! qtdemux ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! video/x-raw,format=BGR ! appsink name=sink sync=false drop=false max-buffers=4"
   },
@@ -26,22 +29,22 @@
   "runs": {
     "count": 3,
     "warmup_iterations": 10,
-    "fps": [245.791205, 243.977247, 246.343877],
-    "wall_seconds": [4.271919, 4.303680, 4.262334],
-    "cpu_cores_used": [6.441932, 6.428736, 6.518127],
+    "fps": [252.813231, 264.004948, 261.546857],
+    "wall_seconds": [4.153264, 3.977198, 4.014577],
+    "cpu_cores_used": [6.079798, 6.258660, 6.254580],
     "detections": [17481, 17481, 17481]
   },
   "summary": {
-    "mean_fps": 245.370776,
-    "mean_cpu_cores_used": 6.462932,
+    "mean_fps": 259.455012,
+    "mean_cpu_cores_used": 6.197679,
     "persons_per_frame": 16.648571
   },
   "stage_times": {
-    "decode": {"mean_ms": 0.053652, "p50_ms": 0.023148, "p95_ms": 0.032785},
-    "preprocess": {"mean_ms": 0.740164, "p50_ms": 0.664298, "p95_ms": 0.961510},
-    "inference": {"mean_ms": 2.786187, "p50_ms": 2.707470, "p95_ms": 3.453628},
-    "postprocess": {"mean_ms": 0.494046, "p50_ms": 0.474854, "p95_ms": 0.648808},
-    "frame_total": {"mean_ms": 4.075164, "p50_ms": 3.889865, "p95_ms": 4.908952}
+    "decode": {"mean_ms": 0.047784, "p50_ms": 0.021903, "p95_ms": 0.033603},
+    "preprocess": {"mean_ms": 0.717922, "p50_ms": 0.657706, "p95_ms": 1.014116},
+    "inference": {"mean_ms": 2.635151, "p50_ms": 2.544387, "p95_ms": 3.264437},
+    "postprocess": {"mean_ms": 0.454112, "p50_ms": 0.418936, "p95_ms": 0.650695},
+    "frame_total": {"mean_ms": 3.855204, "p50_ms": 3.706226, "p95_ms": 4.680807}
   },
   "environment": {
     "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",

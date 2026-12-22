@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -91,7 +92,9 @@ public:
         int input_size,
         float confidence_threshold,
         float nms_iou_threshold,
-        int max_detections)
+        int max_detections,
+        int infer_requests,
+        const std::string& performance_hint)
         : input_size_{input_size},
           confidence_threshold_{confidence_threshold},
           nms_iou_threshold_{nms_iou_threshold},
@@ -111,24 +114,133 @@ public:
             throw std::runtime_error("The model input type must be FP32.");
         }
 
-        compiled_model_ = core_.compile_model(model, device);
-        infer_request_ = compiled_model_.create_infer_request();
+        if (performance_hint.empty()) {
+            compiled_model_ = core_.compile_model(model, device);
+        } else if (performance_hint == "LATENCY") {
+            compiled_model_ = core_.compile_model(
+                model,
+                device,
+                ov::hint::performance_mode(
+                    ov::hint::PerformanceMode::LATENCY));
+        } else if (performance_hint == "THROUGHPUT") {
+            compiled_model_ = core_.compile_model(
+                model,
+                device,
+                ov::hint::performance_mode(
+                    ov::hint::PerformanceMode::THROUGHPUT));
+        } else {
+            throw std::invalid_argument(
+                "Unknown performance hint: " + performance_hint);
+        }
 
-        // Reusable preprocessing buffers. The three float planes are views of
-        // the infer request's input tensor, so no copy is needed before
-        // inference.
-        canvas_.create(input_size_, input_size_, CV_8UC3);
-        bgr_channels_.resize(3);
-        for (cv::Mat& channel : bgr_channels_) {
+        std::size_t request_count =
+            infer_requests > 0 ? static_cast<std::size_t>(infer_requests) : 0;
+        if (request_count == 0) {
+            request_count = compiled_model_.get_property(
+                ov::optimal_number_of_infer_requests);
+        }
+        slots_.resize(request_count);
+        for (Slot& slot : slots_) {
+            setup_slot(slot);
+        }
+    }
+
+    OpenVinoDetectionResult detect(const cv::Mat& image) {
+        Slot& slot = slots_.at(0);
+        if (slot.busy) {
+            throw std::logic_error("Infer request 0 is still running.");
+        }
+        const auto preprocess_start = Clock::now();
+        preprocess(slot, image);
+        const auto inference_start = Clock::now();
+        slot.request.infer();
+        const auto inference_end = Clock::now();
+        std::vector<OpenVinoDetection> detections = postprocess(slot);
+        return {
+            std::move(detections),
+            elapsed_ms(inference_start, inference_end),
+            elapsed_ms(preprocess_start, inference_start),
+            elapsed_ms(inference_end, Clock::now())};
+    }
+
+    void start(std::size_t index, const cv::Mat& image) {
+        Slot& slot = slots_.at(index);
+        if (slot.busy) {
+            throw std::logic_error("The infer request is still running.");
+        }
+        const auto preprocess_start = Clock::now();
+        preprocess(slot, image);
+        slot.inference_start = Clock::now();
+        slot.preprocess_ms =
+            elapsed_ms(preprocess_start, slot.inference_start);
+        slot.request.start_async();
+        slot.busy = true;
+    }
+
+    OpenVinoDetectionResult finish(std::size_t index) {
+        Slot& slot = slots_.at(index);
+        if (!slot.busy) {
+            throw std::logic_error("The infer request was not started.");
+        }
+        slot.request.wait();
+        slot.busy = false;
+        const auto inference_end = Clock::now();
+        std::vector<OpenVinoDetection> detections = postprocess(slot);
+        return {
+            std::move(detections),
+            elapsed_ms(slot.inference_start, inference_end),
+            slot.preprocess_ms,
+            elapsed_ms(inference_end, Clock::now())};
+    }
+
+    std::size_t request_count() const {
+        return slots_.size();
+    }
+
+    std::string performance_mode() const {
+        std::ostringstream text;
+        text << compiled_model_.get_property(ov::hint::performance_mode);
+        return text.str();
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    // One infer request and the preprocessing buffers it owns. Every buffer
+    // is allocated once and reused for each frame: allocating them per frame
+    // made glibc return the memory to the OS and fault it back in, about
+    // 1,800 page faults per frame.
+    struct Slot {
+        ov::InferRequest request;
+        cv::Mat canvas;
+        LetterboxGeometry geometry{0.0F, -1, -1, cv::Size()};
+        std::vector<cv::Mat> bgr_channels;
+        // Views of the request's own input tensor, one per RGB plane.
+        cv::Mat input_planes[3];
+        cv::Size image_size;
+        Clock::time_point inference_start;
+        double preprocess_ms = 0.0;
+        bool busy = false;
+    };
+
+    static double elapsed_ms(Clock::time_point start, Clock::time_point end) {
+        return std::chrono::duration<double, std::milli>(end - start).count();
+    }
+
+    void setup_slot(Slot& slot) {
+        slot.request = compiled_model_.create_infer_request();
+        slot.canvas.create(input_size_, input_size_, CV_8UC3);
+        slot.bgr_channels.resize(3);
+        for (cv::Mat& channel : slot.bgr_channels) {
             channel = cv::Mat(input_size_, input_size_, CV_8UC1);
         }
-        ov::Tensor input_tensor = infer_request_.get_input_tensor();
+        ov::Tensor input_tensor = slot.request.get_input_tensor();
         float* input_data = input_tensor.data<float>();
         const std::size_t plane_size =
             static_cast<std::size_t>(input_size_) *
             static_cast<std::size_t>(input_size_);
         for (int channel = 0; channel < 3; ++channel) {
-            input_planes_[channel] = cv::Mat(
+            slot.input_planes[channel] = cv::Mat(
                 input_size_,
                 input_size_,
                 CV_32FC1,
@@ -136,30 +248,20 @@ public:
         }
     }
 
-    OpenVinoDetectionResult detect(const cv::Mat& image) {
+    // Letterbox the image and write it as RGB CHW float in [0, 1] straight
+    // into the slot's input tensor.
+    void preprocess(Slot& slot, const cv::Mat& image) {
         if (image.empty()) {
             throw std::invalid_argument("The input image is empty.");
         }
-
-        using Clock = std::chrono::steady_clock;
-        const auto elapsed_ms = [](Clock::time_point start,
-                                   Clock::time_point end) {
-            return std::chrono::duration<double, std::milli>(end - start)
-                .count();
-        };
-
-        // Every buffer below is allocated once and reused for each frame.
-        // Allocating them per frame made glibc return the memory to the OS
-        // and fault it back in, about 1,800 page faults per frame.
-        const auto preprocess_start = Clock::now();
         const LetterboxGeometry letterboxed =
             letterbox_geometry(image.size(), input_size_);
-        if (!(letterboxed == geometry_)) {
+        if (!(letterboxed == slot.geometry)) {
             // Padding only changes when the input size changes.
-            canvas_.setTo(cv::Scalar(114, 114, 114));
-            geometry_ = letterboxed;
+            slot.canvas.setTo(cv::Scalar(114, 114, 114));
+            slot.geometry = letterboxed;
         }
-        cv::Mat resized_region = canvas_(cv::Rect(
+        cv::Mat resized_region = slot.canvas(cv::Rect(
             cv::Point(letterboxed.left_padding, letterboxed.top_padding),
             letterboxed.resized_size));
         cv::resize(
@@ -170,23 +272,16 @@ public:
             0.0,
             cv::INTER_LINEAR);
 
-        // BGR HWC uint8 -> RGB CHW float in [0, 1], written straight into
-        // the infer request's own input tensor.
-        cv::split(canvas_, bgr_channels_);
+        cv::split(slot.canvas, slot.bgr_channels);
         for (int channel = 0; channel < 3; ++channel) {
-            bgr_channels_[2 - channel].convertTo(
-                input_planes_[channel], CV_32F, 1.0 / 255.0);
+            slot.bgr_channels[2 - channel].convertTo(
+                slot.input_planes[channel], CV_32F, 1.0 / 255.0);
         }
+        slot.image_size = image.size();
+    }
 
-        const auto inference_start = Clock::now();
-        infer_request_.infer();
-        const auto inference_end = Clock::now();
-        const double preprocess_ms =
-            elapsed_ms(preprocess_start, inference_start);
-        const double inference_ms =
-            elapsed_ms(inference_start, inference_end);
-
-        const ov::Tensor output_tensor = infer_request_.get_output_tensor();
+    std::vector<OpenVinoDetection> postprocess(Slot& slot) {
+        const ov::Tensor output_tensor = slot.request.get_output_tensor();
         const ov::Shape& output_shape = output_tensor.get_shape();
         if (output_tensor.get_element_type() != ov::element::f32 ||
             output_shape.size() != 3 || output_shape[0] != 1 ||
@@ -232,8 +327,8 @@ public:
                 center_y,
                 width,
                 height,
-                letterboxed,
-                image.size());
+                slot.geometry,
+                slot.image_size);
             if (box.area() <= 0) {
                 continue;
             }
@@ -265,25 +360,19 @@ public:
             detections.push_back(
                 {kPersonClassId, confidences[index], boxes[index]});
         }
-
-        const double postprocess_ms = elapsed_ms(inference_end, Clock::now());
-        return {
-            std::move(detections), inference_ms, preprocess_ms, postprocess_ms};
+        return detections;
     }
 
-private:
-    // Buffers reused across frames (see detect()).
-    cv::Mat canvas_;
-    LetterboxGeometry geometry_{0.0F, -1, -1, cv::Size()};
-    std::vector<cv::Mat> bgr_channels_;
-    cv::Mat input_planes_[3];
+    // Postprocessing buffers, shared because postprocess() runs on the
+    // calling thread only.
     std::vector<cv::Rect2d> boxes_;
     std::vector<float> confidences_;
     std::vector<int> retained_indices_;
 
     ov::Core core_;
     ov::CompiledModel compiled_model_;
-    ov::InferRequest infer_request_;
+    // Declared after compiled_model_ so the requests are destroyed first.
+    std::vector<Slot> slots_;
     int input_size_;
     float confidence_threshold_;
     float nms_iou_threshold_;
@@ -296,14 +385,18 @@ OpenVinoPersonDetector::OpenVinoPersonDetector(
     int input_size,
     float confidence_threshold,
     float nms_iou_threshold,
-    int max_detections)
+    int max_detections,
+    int infer_requests,
+    const std::string& performance_hint)
     : implementation_{std::make_unique<Implementation>(
           model_path,
           device,
           input_size,
           confidence_threshold,
           nms_iou_threshold,
-          max_detections)} {}
+          max_detections,
+          infer_requests,
+          performance_hint)} {}
 
 OpenVinoPersonDetector::~OpenVinoPersonDetector() = default;
 OpenVinoPersonDetector::OpenVinoPersonDetector(
@@ -313,4 +406,20 @@ OpenVinoPersonDetector& OpenVinoPersonDetector::operator=(
 
 OpenVinoDetectionResult OpenVinoPersonDetector::detect(const cv::Mat& image) {
     return implementation_->detect(image);
+}
+
+void OpenVinoPersonDetector::start(std::size_t slot, const cv::Mat& image) {
+    implementation_->start(slot, image);
+}
+
+OpenVinoDetectionResult OpenVinoPersonDetector::finish(std::size_t slot) {
+    return implementation_->finish(slot);
+}
+
+std::size_t OpenVinoPersonDetector::request_count() const {
+    return implementation_->request_count();
+}
+
+std::string OpenVinoPersonDetector::performance_mode() const {
+    return implementation_->performance_mode();
 }

@@ -140,7 +140,7 @@ official MOT17 archive:
 
 ```bash
 bash scripts/prepare_yolo11n.sh
-.venv/bin/python -m pip install openvino==2026.2.1 remotezip
+.venv/bin/python -m pip install openvino==2026.5.0 remotezip
 .venv/bin/python scripts/prepare_yolo11n_openvino.py
 .venv/bin/python scripts/prepare_video_mot17.py
 ```
@@ -156,12 +156,26 @@ GStreamer pipeline that hands frames to the detector through `appsink`:
   datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer
 ```
 
-Each command processes the video 3 times and prints per-stage times. The
-summary is saved as JSON:
+Pipeline C adds asynchronous inference. `--requests` sets how many infer
+requests are kept in flight, and `--requests 0` uses the number OpenVINO
+recommends for the chosen performance hint:
+
+```bash
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer --requests 2
+./cpp/build-openvino/detect_person_video_openvino \
+  datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer \
+  --requests 0 --hint THROUGHPUT
+```
+
+Each command processes the video 3 times and prints per-stage times and frame
+latency. The summary is saved as JSON, named after the pipeline:
 
 ```text
 results/yolo11n/video/MOT17-04_1080p_opencv_openvino_gpu.json
 results/yolo11n/video/MOT17-04_1080p_gstreamer_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_async2_openvino_gpu.json
+results/yolo11n/video/MOT17-04_1080p_gstreamer_asyncauto_throughput_openvino_gpu.json
 ```
 
 Other options:
@@ -169,6 +183,9 @@ Other options:
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `--device CPU\|GPU` | `GPU` | OpenVINO device |
+| `--source opencv\|gstreamer` | `opencv` | Frame decoder |
+| `--requests N` | `1` | Infer requests in flight; `1` is sequential, `0` is OpenVINO's recommendation |
+| `--hint LATENCY\|THROUGHPUT` | device default | OpenVINO performance hint |
 | `--runs N` | `3` | Number of measured runs |
 | `--warmup N` | `10` | Warm-up inferences before measuring |
 | `--output PATH` | derived from the video name | JSON output path |

@@ -76,30 +76,84 @@ against the previous one.
   at 1080p, 720p, and 480p with identical settings, so resolution is the only
   difference.
 - **Measurement:** throughput is frames divided by wall time, from decoding to
-  final detections. Values are the mean of **3** runs after 10 warm-up
+  final detections. Frame latency runs from reading a frame until its
+  detections are ready. Values are the mean of **3** runs after 10 warm-up
   iterations, with no output video written. Confidence threshold **0.25**, NMS
   IoU threshold **0.70**, input size **640**.
 - **Environment:** Intel Core Ultra X7 358H, WSL 2 Ubuntu 24.04, OpenVINO
   2026.2.1, GStreamer 1.24.2, OpenCV 4.6.0.
 
+Throughput (frames per second):
+
 | Pipeline | 480p | 720p | 1080p |
 | --- | ---: | ---: | ---: |
-| A. OpenCV `VideoCapture` (FFmpeg), sequential | 266.7 fps | 246.2 fps | 205.1 fps |
-| B. GStreamer `queue` + `appsink`, sequential | 278.5 fps | 287.0 fps | 245.4 fps |
-| B vs A | +4% | +17% | +20% |
+| A. OpenCV `VideoCapture` (FFmpeg), sequential inference | 266.7 | 246.2 | 205.1 |
+| B. GStreamer `queue` + `appsink`, sequential inference | 273.8 | 280.5 | 259.5 |
+| C. B + asynchronous inference, 2 infer requests | 416.1 | 402.0 | 366.2 |
+| C. B + asynchronous inference, THROUGHPUT hint, 4 infer requests | **546.9** | **521.0** | **391.8** |
+| Best vs A | 2.05x | 2.12x | 1.91x |
+
+Each step against the previous one:
+
+| Step | 480p | 720p | 1080p |
+| --- | ---: | ---: | ---: |
+| GStreamer decoding (A to B) | +3% | +14% | +27% |
+| Asynchronous inference, 2 requests (B to C) | +52% | +43% | +41% |
+| THROUGHPUT hint, 4 requests | +31% | +30% | +7% |
+
+Pipeline A was measured in an earlier session; B and C were measured together.
+
+### GStreamer Decoding
 
 Per-frame stage times at 1080p (mean):
 
 | Pipeline | Decode | Preprocess | Inference | Postprocess | Frame | CPU cores used |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A. OpenCV | 0.94 ms | 0.67 ms | 2.84 ms | 0.43 ms | 4.88 ms | 5.2 of 16 |
-| B. GStreamer | 0.05 ms | 0.74 ms | 2.79 ms | 0.49 ms | 4.08 ms | 6.5 of 16 |
+| B. GStreamer | 0.05 ms | 0.72 ms | 2.64 ms | 0.45 ms | 3.86 ms | 6.2 of 16 |
 
 In pipeline B, decoding runs ahead in GStreamer threads behind the `queue`, so
 *Decode* is only the time spent waiting for the next frame. The gain grows with
-resolution because decoding cost grows with it: at 1080p, about 0.8 ms of
+resolution because decoding cost grows with it: at 1080p, about 0.9 ms of
 decoding moves off the critical path, at the cost of more CPU time. Inference
-is now about 70% of each frame and is the next optimization target.
+is now about 70% of each frame.
+
+### Asynchronous Inference
+
+In pipelines A and B, `infer()` blocks: the CPU waits while the iGPU runs
+inference, and the iGPU waits while the CPU decodes, preprocesses, and
+postprocesses. Pipeline C keeps several infer requests in flight with
+`start_async()`. While the iGPU runs inference on one frame, the CPU prepares
+the next frame and postprocesses the previous one. Results are collected in
+frame order, and each infer request owns its own reused buffers. Detection
+counts are identical to sequential inference.
+
+- **Two infer requests** remove the idle time on both sides: +41% to +52% over
+  pipeline B.
+- **OpenVINO's THROUGHPUT hint** additionally splits the iGPU into 2 streams
+  that run two inferences at the same time, and recommends 4 infer requests.
+  This adds 30% at 480p and 720p, more than one inference at a time can
+  deliver.
+- **At 1080p** the hint adds only 7%. The CPU now uses 11 of 16 cores to
+  decode and convert 1080p frames and cannot supply frames any faster, so the
+  bottleneck has moved from the iGPU to CPU decoding.
+
+Higher throughput comes with higher frame latency (1080p):
+
+| Pipeline | Throughput | Frame latency (mean) | Frame latency (p95) | CPU cores used |
+| --- | ---: | ---: | ---: | ---: |
+| A. Sequential, OpenCV | 205.1 fps | 4.88 ms | 5.80 ms | 5.2 |
+| B. Sequential, GStreamer | 259.5 fps | 3.86 ms | 4.68 ms | 6.2 |
+| C. 2 requests | 366.2 fps | 7.43 ms | 8.95 ms | 9.6 |
+| C. 4 requests | 332.7 fps | 14.10 ms | 15.98 ms | 9.4 |
+| C. THROUGHPUT hint, 4 requests | **391.8 fps** | 11.74 ms | 13.78 ms | 11.4 |
+| C. THROUGHPUT hint, 8 requests | 376.6 fps | 22.59 ms | 27.44 ms | 11.1 |
+
+With a single iGPU stream, more than 2 requests only add queueing: 4 requests
+are slower than 2 and double the latency. Two requests are the best choice
+when latency matters, and the THROUGHPUT hint with 4 requests when throughput
+matters. Every setting stays well within the 33 ms frame interval of a 30 fps
+camera.
 
 ### Buffer Reuse
 

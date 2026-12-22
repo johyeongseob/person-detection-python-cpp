@@ -3,12 +3,16 @@
 // --source opencv     Stage A: OpenCV VideoCapture (FFmpeg backend).
 // --source gstreamer  Stage B: GStreamer pipeline with a queue, read through
 //                     appsink, so decoding runs ahead in its own threads.
-// Both sources run the same sequential OpenVINO detector, so only frame input
-// differs between the stages.
+// --requests N        Stage C (N > 1): asynchronous inference over N infer
+//                     requests, so CPU work overlaps iGPU inference.
+//                     --requests 0 uses OpenVINO's optimal number, and
+//                     --hint sets the LATENCY or THROUGHPUT performance mode.
+// All stages use the same detector code, so only one thing changes per stage.
 //
 // Each frame is split into decode, preprocess, inference and postprocess
 // time. For GStreamer, "decode" is the time spent waiting for the next frame
-// from appsink. The video is processed --runs times; the summary is printed
+// from appsink. "frame_total" is the frame latency, from reading a frame until
+// its detections are ready. The video is processed --runs times; the summary is printed
 // and saved as JSON under results/yolo11n/video/ unless --no-save is given.
 #include "openvino_person_detector.hpp"
 
@@ -26,6 +30,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstddef>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -55,6 +60,10 @@ struct Options {
     std::filesystem::path output_path;
     std::string device = "GPU";
     std::string source = "opencv";
+    // 1 runs detect() synchronously; more than 1 (or 0 for OpenVINO's
+    // optimal number) pipelines frames over several async infer requests.
+    int infer_requests = 1;
+    std::string performance_hint;
     std::size_t warmup_iterations = kDefaultWarmupIterations;
     std::size_t runs = kDefaultRuns;
     bool save = true;
@@ -226,13 +235,25 @@ std::unique_ptr<FrameSource> open_source(
     return std::make_unique<OpenCvSource>(path);
 }
 
-std::string pipeline_description(const std::string& source) {
-    if (source == "gstreamer") {
-        return "Stage B: GStreamer (avdec_h264 + queue + appsink) + "
-               "sequential OpenVINO inference";
+bool is_async(const Options& options) {
+    return options.infer_requests != 1 || !options.performance_hint.empty();
+}
+
+std::string pipeline_description(
+    const Options& options,
+    std::size_t request_count) {
+    const bool gstreamer = options.source == "gstreamer";
+    if (!is_async(options)) {
+        return gstreamer ? "Stage B: GStreamer (avdec_h264 + queue + appsink) "
+                           "+ sequential OpenVINO inference"
+                         : "Stage A: OpenCV VideoCapture (FFmpeg) + "
+                           "sequential OpenVINO inference";
     }
-    return "Stage A: OpenCV VideoCapture (FFmpeg) + sequential OpenVINO "
-           "inference";
+    return std::string(gstreamer ? "Stage C: GStreamer (avdec_h264 + queue + "
+                                   "appsink)"
+                                 : "OpenCV VideoCapture (FFmpeg)") +
+           " + asynchronous OpenVINO inference with " +
+           std::to_string(request_count) + " infer requests";
 }
 
 // Per-frame stage times in milliseconds, pooled over every run.
@@ -270,7 +291,8 @@ Options parse_options(int argc, char* argv[]) {
     const std::string usage =
         "Usage: detect_person_video_openvino VIDEO [--model PATH] "
         "[--device CPU|GPU] [--source opencv|gstreamer] [--warmup N] "
-        "[--runs N] [--output PATH] [--no-save]";
+        "[--requests N] [--hint LATENCY|THROUGHPUT] [--runs N] "
+        "[--output PATH] [--no-save]";
     Options options;
     for (int index = 1; index < argc; ++index) {
         const std::string argument = argv[index];
@@ -281,6 +303,17 @@ Options parse_options(int argc, char* argv[]) {
         } else if (argument == "--source" && index + 1 < argc) {
             options.source = argv[++index];
             if (options.source != "opencv" && options.source != "gstreamer") {
+                throw std::invalid_argument(usage);
+            }
+        } else if (argument == "--requests" && index + 1 < argc) {
+            options.infer_requests = std::stoi(argv[++index]);
+            if (options.infer_requests < 0) {
+                throw std::invalid_argument(usage);
+            }
+        } else if (argument == "--hint" && index + 1 < argc) {
+            options.performance_hint = argv[++index];
+            if (options.performance_hint != "LATENCY" &&
+                options.performance_hint != "THROUGHPUT") {
                 throw std::invalid_argument(usage);
             }
         } else if (argument == "--warmup" && index + 1 < argc) {
@@ -302,9 +335,19 @@ Options parse_options(int argc, char* argv[]) {
         throw std::invalid_argument(usage);
     }
     if (options.output_path.empty()) {
+        // e.g. MOT17-04_1080p_gstreamer_async4_openvino_gpu.json
+        std::string pipeline = options.source;
+        if (is_async(options)) {
+            pipeline += "_async" + (options.infer_requests == 0
+                                        ? std::string("auto")
+                                        : std::to_string(options.infer_requests));
+            if (!options.performance_hint.empty()) {
+                pipeline += "_" + lowercase(options.performance_hint);
+            }
+        }
         options.output_path =
             std::filesystem::path("results/yolo11n/video") /
-            (options.video_path.stem().string() + "_" + options.source +
+            (options.video_path.stem().string() + "_" + pipeline +
              "_openvino_" + lowercase(options.device) + ".json");
     }
     return options;
@@ -345,6 +388,59 @@ double mean(const std::vector<double>& values) {
     return total / static_cast<double>(values.size());
 }
 
+// Keeps up to request_count() frames in flight: while the device runs
+// inference for earlier frames, the CPU decodes, preprocesses and
+// postprocesses others. Results are collected in frame order. The frame
+// latency runs from reading a frame until its detections are ready.
+void run_async(
+    FrameSource& source,
+    OpenVinoPersonDetector& detector,
+    StageTimes& times,
+    RunSummary& run) {
+    struct InFlight {
+        std::size_t slot;
+        Clock::time_point decode_start;
+        double decode_ms;
+    };
+    const std::size_t request_count = detector.request_count();
+    std::deque<InFlight> in_flight;
+    std::size_t next_slot = 0;
+    cv::Mat frame;
+
+    const auto collect_oldest = [&]() {
+        const InFlight oldest = in_flight.front();
+        in_flight.pop_front();
+        const OpenVinoDetectionResult result = detector.finish(oldest.slot);
+        const auto frame_end = Clock::now();
+        times.decode.push_back(oldest.decode_ms);
+        times.preprocess.push_back(result.preprocess_ms);
+        times.inference.push_back(result.inference_ms);
+        times.postprocess.push_back(result.postprocess_ms);
+        times.frame.push_back(elapsed_ms(oldest.decode_start, frame_end));
+        run.detections += result.detections.size();
+        ++run.frames;
+    };
+
+    while (true) {
+        const auto decode_start = Clock::now();
+        if (!source.read(frame)) {
+            break;
+        }
+        const double decode_ms = elapsed_ms(decode_start, Clock::now());
+        // Slots are used in a ring, so when all are busy the next slot is
+        // the oldest frame in flight.
+        if (in_flight.size() == request_count) {
+            collect_oldest();
+        }
+        detector.start(next_slot, frame);
+        in_flight.push_back({next_slot, decode_start, decode_ms});
+        next_slot = (next_slot + 1) % request_count;
+    }
+    while (!in_flight.empty()) {
+        collect_oldest();
+    }
+}
+
 RunSummary run_once(
     const Options& options,
     OpenVinoPersonDetector& detector,
@@ -356,22 +452,27 @@ RunSummary run_once(
 
     const double cpu_start = process_cpu_seconds();
     const auto wall_start = Clock::now();
-    while (true) {
-        const auto decode_start = Clock::now();
-        if (!source->read(frame)) {
-            break;
-        }
-        const auto decode_end = Clock::now();
-        const OpenVinoDetectionResult result = detector.detect(frame);
-        const auto frame_end = Clock::now();
+    if (is_async(options)) {
+        run_async(*source, detector, times, run);
+    } else {
+        // Sequential: decode, then detect() on the same thread.
+        while (true) {
+            const auto decode_start = Clock::now();
+            if (!source->read(frame)) {
+                break;
+            }
+            const auto decode_end = Clock::now();
+            const OpenVinoDetectionResult result = detector.detect(frame);
+            const auto frame_end = Clock::now();
 
-        times.decode.push_back(elapsed_ms(decode_start, decode_end));
-        times.preprocess.push_back(result.preprocess_ms);
-        times.inference.push_back(result.inference_ms);
-        times.postprocess.push_back(result.postprocess_ms);
-        times.frame.push_back(elapsed_ms(decode_start, frame_end));
-        run.detections += result.detections.size();
-        ++run.frames;
+            times.decode.push_back(elapsed_ms(decode_start, decode_end));
+            times.preprocess.push_back(result.preprocess_ms);
+            times.inference.push_back(result.inference_ms);
+            times.postprocess.push_back(result.postprocess_ms);
+            times.frame.push_back(elapsed_ms(decode_start, frame_end));
+            run.detections += result.detections.size();
+            ++run.frames;
+        }
     }
     run.wall_seconds =
         std::chrono::duration<double>(Clock::now() - wall_start).count();
@@ -430,7 +531,9 @@ int main(int argc, char* argv[]) {
             kInputSize,
             kConfidenceThreshold,
             kNmsIouThreshold,
-            kMaxDetections};
+            kMaxDetections,
+            options.infer_requests,
+            options.performance_hint};
         const std::string device_name =
             ov::Core{}.get_property(options.device, ov::device::full_name);
 
@@ -448,6 +551,16 @@ int main(int argc, char* argv[]) {
                  ++iteration) {
                 static_cast<void>(detector.detect(warmup_frame));
             }
+            if (is_async(options)) {
+                for (std::size_t slot = 0; slot < detector.request_count();
+                     ++slot) {
+                    detector.start(slot, warmup_frame);
+                }
+                for (std::size_t slot = 0; slot < detector.request_count();
+                     ++slot) {
+                    static_cast<void>(detector.finish(slot));
+                }
+            }
         }
 
         // Container metadata only; it does not depend on the frame source.
@@ -457,7 +570,9 @@ int main(int argc, char* argv[]) {
             static_cast<int>(probe.get(cv::CAP_PROP_FRAME_HEIGHT));
         const double source_fps = probe.get(cv::CAP_PROP_FPS);
         probe.release();
-        const std::string description = pipeline_description(options.source);
+        const std::string description =
+            pipeline_description(options, detector.request_count());
+        const std::string performance_mode = detector.performance_mode();
         const std::string decoder =
             options.source == "gstreamer"
                 ? gstreamer_pipeline(options.video_path)
@@ -488,6 +603,8 @@ int main(int argc, char* argv[]) {
                   << "Resolution: " << width << 'x' << height << " @ "
                   << source_fps << " fps\n"
                   << "Pipeline: " << description << '\n'
+                  << "Infer requests: " << detector.request_count()
+                  << " (performance mode " << performance_mode << ")\n"
                   << "Decoder: " << decoder << '\n'
                   << "Device: " << options.device << " (" << device_name
                   << ")\n"
@@ -532,6 +649,12 @@ int main(int argc, char* argv[]) {
              << "{\n"
              << "  \"pipeline\": {\n"
              << "    \"name\": " << json_string(options.source) << ",\n"
+             << "    \"infer_requests\": " << detector.request_count()
+             << ",\n"
+             << "    \"asynchronous\": "
+             << (is_async(options) ? "true" : "false") << ",\n"
+             << "    \"performance_mode\": " << json_string(performance_mode)
+             << ",\n"
              << "    \"description\": " << json_string(description)
              << ",\n"
              << "    \"decoder\": " << json_string(decoder)

@@ -1,6 +1,9 @@
 {
   "pipeline": {
     "name": "gstreamer",
+    "infer_requests": 1,
+    "asynchronous": false,
+    "performance_mode": "LATENCY",
     "description": "Stage B: GStreamer (avdec_h264 + queue + appsink) + sequential OpenVINO inference",
     "decoder": "filesrc location=\"datasets/videos/mot17/MOT17-04_480p.mp4\" ! qtdemux ! h264parse ! avdec_h264 ! queue max-size-buffers=4 ! videoconvert ! video/x-raw,format=BGR ! appsink name=sink sync=false drop=false max-buffers=4"
   },
@@ -26,22 +29,22 @@
   "runs": {
     "count": 3,
     "warmup_iterations": 10,
-    "fps": [272.684374, 278.852811, 284.070315],
-    "wall_seconds": [3.850606, 3.765427, 3.696268],
-    "cpu_cores_used": [4.531588, 4.714619, 4.730036],
+    "fps": [274.572681, 273.163266, 273.644539],
+    "wall_seconds": [3.824124, 3.843855, 3.837095],
+    "cpu_cores_used": [5.056356, 5.218376, 5.266761],
     "detections": [17634, 17634, 17634]
   },
   "summary": {
-    "mean_fps": 278.535833,
-    "mean_cpu_cores_used": 4.658748,
+    "mean_fps": 273.793495,
+    "mean_cpu_cores_used": 5.180497,
     "persons_per_frame": 16.794286
   },
   "stage_times": {
-    "decode": {"mean_ms": 0.028544, "p50_ms": 0.017801, "p95_ms": 0.033464},
-    "preprocess": {"mean_ms": 0.637524, "p50_ms": 0.570342, "p95_ms": 0.998433},
-    "inference": {"mean_ms": 2.496777, "p50_ms": 2.375716, "p95_ms": 3.168994},
-    "postprocess": {"mean_ms": 0.426997, "p50_ms": 0.400339, "p95_ms": 0.595366},
-    "frame_total": {"mean_ms": 3.590883, "p50_ms": 3.419271, "p95_ms": 4.562477}
+    "decode": {"mean_ms": 0.029872, "p50_ms": 0.018499, "p95_ms": 0.033446},
+    "preprocess": {"mean_ms": 0.640280, "p50_ms": 0.580771, "p95_ms": 1.045526},
+    "inference": {"mean_ms": 2.489165, "p50_ms": 2.378420, "p95_ms": 3.137222},
+    "postprocess": {"mean_ms": 0.492547, "p50_ms": 0.467170, "p95_ms": 0.672385},
+    "frame_total": {"mean_ms": 3.652082, "p50_ms": 3.488974, "p95_ms": 4.553208}
   },
   "environment": {
     "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
