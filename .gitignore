@@ -1,11 +1,17 @@
 # Python virtual environment
 .venv/
 
+# Python bytecode caches
+__pycache__/
+
 # Downloaded COCO dataset files
 datasets/coco/val2017/
 datasets/coco/val2017_person/
 datasets/coco/annotations/
 datasets/coco/*.zip
+
+# Downloaded benchmark and demo videos
+datasets/videos/
 
 # Generated inference outputs
 outputs/
