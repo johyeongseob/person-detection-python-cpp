@@ -1,18 +1,31 @@
-# Person Detection: Python to C++
+# Real-Time Person Detection on Intel iGPU
 
-An end-to-end **person-detection** project using YOLO11n and COCO val2017. The
-same person-detection task is evaluated with **Python/PyTorch** on CPU, **C++/ONNX Runtime** on CPU, and **C++/OpenVINO** on an Intel integrated GPU (iGPU).
-The OpenVINO detector is then extended to **video**, where each stage of the
-frame pipeline is profiled and optimized on the iGPU. The same model also
-runs in the browser with ONNX Runtime Web: try the
-[live demo](https://johyeongseob.com/person-detection-python-cpp/).
+**[Live demo](https://johyeongseob.com/person-detection-python-cpp/)**: YOLO11n
+person detection running in your browser with ONNX Runtime Web.
 
-## YOLO11n Runtime Comparison
+![YOLO11n person detection on four Intel sample videos](images/video_demo.gif)
+
+*Person boxes at confidence 0.25 or higher. Clips: `classroom`,
+`worker-zone-detection`, `people-detection`, and `person-bicycle-car-detection`
+from the Intel IoT DevKit [sample videos](https://github.com/intel-iot-devkit/sample-videos)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), trimmed, scaled,
+and annotated.*
+
+YOLO11n person detection in C++ with OpenVINO, on an Intel Arc B390 iGPU.
+
+- **Phase 1: Image detection.** The detector was ported from Python/PyTorch to
+  C++ (ONNX Runtime and OpenVINO) and evaluated on COCO val2017. Model latency
+  on the iGPU is 5.10x lower than PyTorch on the CPU, with the same accuracy.
+- **Phase 2: Video pipeline.** GStreamer decoding and asynchronous inference
+  raised 1080p throughput from 211.9 to 501.6 FPS (2.37x). The pipeline is
+  compared with Intel DL Streamer and extended to RTSP camera input.
+
+## Phase 1: Image Detection on COCO
 
 ![YOLO11n person detection comparison](images/comparison.gif)
 
-🟩 Ground truth is shown in green. 🟦 Python, C++, and OpenVINO predictions
-are shown in blue at a confidence threshold of **0.25**.
+*Images from COCO val2017. Ground truth in green; Python, C++, and OpenVINO
+predictions in blue at confidence 0.25 or higher.*
 
 ### Benchmark Results
 
@@ -24,7 +37,6 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
   <thead>
     <tr>
       <th>Metric</th>
-      <th>GT</th>
       <th>Python CPU</th>
       <th>C++ CPU</th>
       <th>OpenVINO iGPU</th>
@@ -34,23 +46,13 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
   <tbody>
     <tr>
       <td>Person AP@[0.50:0.95]</td>
-      <td align="right">-</td>
       <td align="right">0.5292</td>
       <td align="right">0.5338</td>
       <td align="right">0.5338</td>
       <td align="right">+0.0046</td>
     </tr>
     <tr>
-      <td>Person BBoxes</td>
-      <td align="right">11,004</td>
-      <td align="right">9,019</td>
-      <td align="right">9,384</td>
-      <td align="right">9,383</td>
-      <td align="right">+364</td>
-    </tr>
-    <tr>
       <td>Model latency</td>
-      <td align="right">-</td>
       <td align="right">29.50 ms</td>
       <td align="right">23.01 ms</td>
       <td align="right">5.79 ms</td>
@@ -58,7 +60,6 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
     </tr>
     <tr>
       <td>End-to-end throughput</td>
-      <td align="right">-</td>
       <td align="right">22.94 img/s</td>
       <td align="right">20.39 img/s</td>
       <td align="right">47.69 img/s</td>
@@ -67,22 +68,13 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
   </tbody>
 </table>
 
-## Video Pipeline Benchmark (Intel iGPU)
+## Phase 2: Video Pipeline on Intel iGPU
 
 The OpenVINO C++ detector processes video frames on the Intel Arc B390 iGPU.
 The frame pipeline is changed one step at a time, and each step is measured
 against the previous one. The last pipeline replaces the C++ detector with
-Intel's DL Streamer for comparison.
-
-![YOLO11n person detection on four Intel sample videos](images/video_demo.gif)
-
-The OpenVINO C++ detector on the iGPU, with boxes for the `person` class at a
-confidence threshold of **0.25**. Clips from the Intel IoT DevKit
-[sample videos](https://github.com/intel-iot-devkit/sample-videos)
-(`classroom`, `worker-zone-detection`, `people-detection`, and
-`person-bicycle-car-detection`), licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); detection boxes were
-added, and the clips were trimmed and scaled.
+Intel's DL Streamer for comparison. The demo at the [top](#real-time-person-detection-on-intel-igpu)
+shows this detector on four sample videos.
 
 - **Video:** MOT17-04, a single sequence of 1,050 frames at 30 fps (a crowded
   street at night, filmed from a fixed high viewpoint). It is encoded to H.264
