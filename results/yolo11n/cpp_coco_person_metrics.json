@@ -1,5 +1,5 @@
 {
-  "created_at_utc": "2026-08-01T13:28:46.497678+00:00",
+  "created_at_utc": "2026-12-27T12:26:41.583780+00:00",
   "model": {
     "name": "yolo11n",
     "path": "models/yolo11n/yolo11n.onnx",
@@ -33,16 +33,16 @@
   "performance": {
     "device": "cpu",
     "warmup_iterations": 10,
-    "wall_time_seconds": 245.2362145,
-    "throughput_images_per_second": 20.38850588,
-    "mean_inference_ms": 23.00833688,
-    "p50_inference_ms": 19.15732,
-    "p95_inference_ms": 43.3174865
+    "wall_time_seconds": 143.1625015,
+    "throughput_images_per_second": 34.9253467,
+    "mean_inference_ms": 19.56571944,
+    "p50_inference_ms": 18.560904,
+    "p95_inference_ms": 25.96707535
   },
   "environment": {
-    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "onnxruntime": "1.23.2",
-    "opencv_cpp": "4.5.4",
+    "opencv_cpp": "4.6.0",
     "pycocotools": "unknown"
   }
 }

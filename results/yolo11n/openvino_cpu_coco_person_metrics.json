@@ -1,0 +1,49 @@
+{
+  "created_at_utc": "2026-12-27T12:16:19.289455+00:00",
+  "model": {
+    "name": "yolo11n",
+    "path": "models/yolo11n/openvino/yolo11n.xml",
+    "input_size": 640,
+    "runtime": "OpenVINO C++"
+  },
+  "dataset": {
+    "name": "COCO val2017",
+    "images": 5000,
+    "category": "person",
+    "category_id": 1
+  },
+  "evaluation": {
+    "confidence_threshold": 0.001,
+    "nms_iou_threshold": 0.7,
+    "max_detections": 100,
+    "predictions": 128230,
+    "ap_50_95": 0.5338196368077655,
+    "ap_50": 0.7731726304503541,
+    "ap_75": 0.5698849036661614,
+    "ap_small": 0.29211071914188486,
+    "ap_medium": 0.6214161504889543,
+    "ap_large": 0.7808473959234644,
+    "ar_1": 0.19511923540874082,
+    "ar_10": 0.5437969750394358,
+    "ar_100": 0.6487519717917789,
+    "ar_small": 0.44020427112349114,
+    "ar_medium": 0.7375235025517056,
+    "ar_large": 0.8560815731973779
+  },
+  "performance": {
+    "device": "cpu",
+    "warmup_iterations": 10,
+    "wall_time_seconds": 120.2863177,
+    "throughput_images_per_second": 41.56748744,
+    "mean_inference_ms": 16.69075257,
+    "p50_inference_ms": 13.9761425,
+    "p95_inference_ms": 30.4050343
+  },
+  "environment": {
+    "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
+    "openvino_device": "CPU",
+    "opencv_cpp": "4.6.0",
+    "cocoeval_platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "pycocotools": "unknown"
+  }
+}

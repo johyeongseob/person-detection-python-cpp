@@ -17,7 +17,7 @@ YOLO11n person detection in C++ with OpenVINO, on an Intel Arc B390 iGPU.
 
 - **Phase 1: Image detection.** The detector was ported from Python/PyTorch to
   C++ (ONNX Runtime and OpenVINO) and evaluated on COCO val2017. Model latency
-  on the iGPU is 5.10x lower than PyTorch on the CPU, with the same accuracy.
+  on the iGPU is 8.30x lower than PyTorch on the CPU, with the same accuracy.
 - **Phase 2: Video pipeline.** GStreamer decoding and asynchronous inference
   raised 1080p throughput from 211.9 to 501.6 FPS (2.37x). The pipeline is
   compared with Intel DL Streamer and extended to RTSP camera input.
@@ -39,10 +39,10 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
   <thead>
     <tr>
       <th>Metric</th>
-      <th>Python CPU</th>
-      <th>C++ CPU</th>
+      <th>PyTorch CPU</th>
+      <th>ONNX Runtime CPU</th>
+      <th>OpenVINO CPU</th>
       <th>OpenVINO iGPU</th>
-      <th>&Delta; (OpenVINO/Python)</th>
     </tr>
   </thead>
   <tbody>
@@ -51,24 +51,28 @@ images with an input size of **640**, batch size **1**, confidence threshold **0
       <td align="right">0.5292</td>
       <td align="right">0.5338</td>
       <td align="right">0.5338</td>
-      <td align="right">+0.0046</td>
+      <td align="right">0.5339</td>
     </tr>
     <tr>
       <td>Model latency</td>
-      <td align="right">29.50 ms</td>
-      <td align="right">23.01 ms</td>
-      <td align="right">5.79 ms</td>
-      <td align="right">5.10x</td>
+      <td align="right">25.38 ms</td>
+      <td align="right">19.57 ms (1.30x)</td>
+      <td align="right">16.69 ms (1.52x)</td>
+      <td align="right"><b>3.06 ms (8.30x)</b></td>
     </tr>
     <tr>
       <td>End-to-end throughput</td>
-      <td align="right">22.94 img/s</td>
-      <td align="right">20.39 img/s</td>
-      <td align="right">47.69 img/s</td>
-      <td align="right">2.08x</td>
+      <td align="right">34.35 img/s</td>
+      <td align="right">34.93 img/s (1.02x)</td>
+      <td align="right">41.57 img/s (1.21x)</td>
+      <td align="right"><b>114.90 img/s (3.35x)</b></td>
     </tr>
   </tbody>
 </table>
+
+PyTorch runs from Python; the other three run from C++. Speedups in
+parentheses are against PyTorch CPU. On the same CPU, OpenVINO is 1.17x faster
+than ONNX Runtime; moving OpenVINO from the CPU to the iGPU adds 5.46x.
 
 Model export, evaluation setup, metric definitions, and per-metric accuracy
 are in [`docs/phase1-image.md`](docs/phase1-image.md).

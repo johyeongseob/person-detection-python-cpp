@@ -1,5 +1,5 @@
 {
-  "created_at_utc": "2026-08-01T14:51:13.895071+00:00",
+  "created_at_utc": "2026-12-27T12:20:25.050100+00:00",
   "model": {
     "name": "yolo11n",
     "path": "models/yolo11n/openvino/yolo11n.xml",
@@ -16,34 +16,34 @@
     "confidence_threshold": 0.001,
     "nms_iou_threshold": 0.7,
     "max_detections": 100,
-    "predictions": 128052,
-    "ap_50_95": 0.5338314798575072,
-    "ap_50": 0.7728380618304307,
-    "ap_75": 0.569490318184767,
-    "ap_small": 0.2916921974622322,
-    "ap_medium": 0.6218272283845444,
-    "ap_large": 0.7810342051647389,
-    "ar_1": 0.19534193189199217,
-    "ar_10": 0.5438433701401132,
-    "ar_100": 0.6487705298320496,
-    "ar_small": 0.44001857010213563,
-    "ar_medium": 0.7377115229653505,
-    "ar_large": 0.8561544064093226
+    "predictions": 128076,
+    "ap_50_95": 0.5338793855199077,
+    "ap_50": 0.7728283597504803,
+    "ap_75": 0.5697028592510254,
+    "ap_small": 0.2917084428111674,
+    "ap_medium": 0.6217063991254304,
+    "ap_large": 0.7814298988046184,
+    "ar_1": 0.19536976895239863,
+    "ar_10": 0.543899044260926,
+    "ar_100": 0.6489375521944883,
+    "ar_small": 0.4400649953574744,
+    "ar_medium": 0.7378995433789954,
+    "ar_large": 0.8564821558630735
   },
   "performance": {
     "device": "gpu",
     "warmup_iterations": 10,
-    "wall_time_seconds": 104.8406241,
-    "throughput_images_per_second": 47.6914368,
-    "mean_inference_ms": 5.789526768,
-    "p50_inference_ms": 5.7474565,
-    "p95_inference_ms": 6.0845004
+    "wall_time_seconds": 43.5172432,
+    "throughput_images_per_second": 114.8969841,
+    "mean_inference_ms": 3.057185971,
+    "p50_inference_ms": 3.025565,
+    "p95_inference_ms": 3.4718929
   },
   "environment": {
     "openvino": "2026.2.1-21919-ede283a88e3-releases/2026/2",
     "openvino_device": "GPU",
     "opencv_cpp": "4.6.0",
-    "cocoeval_platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "cocoeval_platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
     "pycocotools": "unknown"
   }
 }
