@@ -14,6 +14,7 @@ const IDLE_WAIT_MS = 4;
 const sampleSelect = document.getElementById("sample");
 const fileInput = document.getElementById("file");
 const webcamButton = document.getElementById("webcam");
+const switchCameraButton = document.getElementById("switch-camera");
 const pauseButton = document.getElementById("pause");
 const backendSelect = document.getElementById("backend");
 const status = document.getElementById("status");
@@ -30,6 +31,8 @@ const grabContext = grabCanvas.getContext("2d", { willReadFrequently: true });
 let detector = null;
 let source = null; // { kind: "video" | "webcam" | "image", name, image? }
 let objectUrl = null;
+// Camera the webcam button opens: "user" (front) or "environment" (back).
+let facingMode = "user";
 let busy = false;
 let lastFrameId = -1;
 let generation = 0; // changes with the source; results for an old source are dropped
@@ -244,6 +247,7 @@ function stopSource() {
     objectUrl = null;
   }
   source = null;
+  switchCameraButton.hidden = true;
   generation += 1;
   frameTimes.length = 0;
   completedAt.length = 0;
@@ -268,14 +272,27 @@ async function startWebcam() {
     throw new Error("This browser cannot open a webcam here (HTTPS is required).");
   }
   status.textContent = "Waiting for webcam permission...";
+  // "ideal" falls back to any camera on devices that have only one.
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: { ideal: facingMode } },
     audio: false,
   });
-  source = { kind: "webcam", name: "the webcam" };
+  const reported = stream.getVideoTracks()[0]?.getSettings().facingMode;
+  const name = reported === "environment" ? "the back camera"
+    : reported === "user" ? "the front camera" : "the webcam";
+  source = { kind: "webcam", name };
   setStageMode("video");
   video.srcObject = stream;
   await video.play();
+  // Camera labels and counts are only listed after permission is granted.
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cameras = devices.filter((device) => device.kind === "videoinput").length;
+  switchCameraButton.hidden = source?.kind !== "webcam" || cameras < 2;
+}
+
+function switchCamera() {
+  facingMode = facingMode === "user" ? "environment" : "user";
+  return startWebcam();
 }
 
 async function showImage(url, name) {
@@ -304,7 +321,8 @@ async function loadDetector(backend) {
 }
 
 function setControlsDisabled(disabled) {
-  for (const control of [sampleSelect, fileInput, webcamButton, pauseButton, backendSelect]) {
+  for (const control of [sampleSelect, fileInput, webcamButton, switchCameraButton,
+    pauseButton, backendSelect]) {
     control.disabled = disabled;
   }
 }
@@ -344,6 +362,7 @@ fileInput.addEventListener("change", () => guarded(async () => {
 }));
 
 webcamButton.addEventListener("click", () => guarded(startWebcam));
+switchCameraButton.addEventListener("click", () => guarded(switchCamera));
 
 pauseButton.addEventListener("click", () => guarded(async () => {
   if (!source || source.kind === "image") {

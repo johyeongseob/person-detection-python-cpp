@@ -128,6 +128,10 @@ button {
   border-radius: 8px;
 }
 
+button[hidden] {
+  display: none;
+}
+
 button:disabled {
   cursor: wait;
   opacity: 0.55;
