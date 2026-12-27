@@ -94,6 +94,17 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+/* Latency is the total of the stages before it, set a little apart. */
+.times .total {
+  margin-left: 20px;
+}
+
+.times .total dt,
+.times .total dd {
+  color: #f9fafb;
+  font-weight: 700;
+}
+
 /* Video mode: the video plays and the canvas with boxes lies over it.
    Image mode: the video is hidden and the canvas shows the image. */
 .stage {

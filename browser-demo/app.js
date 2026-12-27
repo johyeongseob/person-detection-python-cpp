@@ -70,9 +70,13 @@ function drawDetections(detections) {
   }
 }
 
+// Each row is [label, value] or [label, value, className].
 function showStats(rows) {
-  stats.replaceChildren(...rows.map(([label, value]) => {
+  stats.replaceChildren(...rows.map(([label, value, className]) => {
     const row = document.createElement("div");
+    if (className) {
+      row.className = className;
+    }
     const term = document.createElement("dt");
     const detail = document.createElement("dd");
     term.textContent = label;
@@ -152,11 +156,12 @@ function recordFrame(frame) {
     `confidence threshold ${CONFIDENCE_THRESHOLD})`;
   showStats([
     ["Detection", `${completedAt.length} fps`],
-    ["Latency", ms(average.latencyMs)],
     ["Frame grab", ms(average.grabMs)],
     ["Preprocess", ms(average.preprocessMs)],
     ["Inference", ms(average.inferenceMs)],
     ["Postprocess", ms(average.postprocessMs)],
+    // From the frame grab to the drawn boxes: the stages above plus drawing.
+    ["Latency", ms(average.latencyMs), "total"],
   ]);
 }
 
