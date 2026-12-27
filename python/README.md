@@ -93,8 +93,8 @@ precision-recall curve.
 
 Defaults are read from
 [`../configs/yolo11n/person_detection.yaml`](../configs/yolo11n/person_detection.yaml).
-The shared configuration layout is documented in the root
-[README](../README.md#configuration).
+The shared configuration layout is documented in
+[`docs/setup.md`](../docs/setup.md#configuration).
 
 Supported command-line arguments override YAML settings:
 
