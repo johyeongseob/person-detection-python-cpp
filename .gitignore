@@ -19,7 +19,6 @@ outputs/
 # Generated visualization images except the ones shown in the README
 images/*
 !images/comparison.gif
-!images/detection_http.png
 !images/video_throughput.png
 !images/video_demo.gif
 

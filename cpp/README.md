@@ -131,10 +131,6 @@ the same JSON file.
 
 ## HTTP Server
 
-<p align="center">
-  <img src="../images/detection_http.png" alt="C++ person-detection HTTP server in the browser" width="650">
-</p>
-
 The HTTP server runs the C++ CPU detector behind a browser image-upload page.
 Start it from the repository root, then open <http://localhost:8080> and
 upload an image:
