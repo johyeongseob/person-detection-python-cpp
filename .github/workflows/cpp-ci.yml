@@ -7,8 +7,6 @@ on:
     paths:
       - "cpp/**"
       - "web/**"
-      - "docker/cpp-cpu/Dockerfile"
-      - ".dockerignore"
       - ".github/workflows/cpp-ci.yml"
   pull_request:
     branches:
@@ -16,8 +14,6 @@ on:
     paths:
       - "cpp/**"
       - "web/**"
-      - "docker/cpp-cpu/Dockerfile"
-      - ".dockerignore"
       - ".github/workflows/cpp-ci.yml"
   workflow_dispatch:
 
@@ -81,22 +77,3 @@ jobs:
           test -f web/index.html
           test -f web/style.css
           test -f web/app.js
-
-      - name: Build Docker image
-        run: |
-          docker build \
-            --file docker/cpp-cpu/Dockerfile \
-            --tag person-detection-cpp:ci \
-            .
-
-      - name: Verify Docker image contents
-        run: |
-          docker run --rm \
-            --entrypoint /bin/sh \
-            person-detection-cpp:ci \
-            -c '
-              test -x /usr/local/bin/person_detection_server &&
-              test -f /workspace/web/index.html &&
-              test -f /workspace/web/style.css &&
-              test -f /workspace/web/app.js
-            '

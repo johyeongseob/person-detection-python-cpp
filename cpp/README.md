@@ -128,3 +128,28 @@ are written under `outputs/yolo11n/`, while the compact metrics summary is
 written to `results/yolo11n/cpp_coco_person_metrics.json`. The C++ program
 writes runtime fields first, and the shared COCOeval command adds AP and AR to
 the same JSON file.
+
+## HTTP Server
+
+<p align="center">
+  <img src="../images/detection_http.png" alt="C++ person-detection HTTP server in the browser" width="650">
+</p>
+
+The HTTP server runs the C++ CPU detector behind a browser image-upload page.
+Start it from the repository root, then open <http://localhost:8080> and
+upload an image:
+
+```bash
+./cpp/build/person_detection_server
+```
+
+The model path, port, and web folder can be passed in that order (defaults:
+`models/yolo11n/yolo11n.onnx`, `8080`, and `web`). The model is loaded once
+when the server starts. Each `POST /detect` request runs the detector and
+returns a JPEG with person bounding boxes.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Browser image-upload interface |
+| `POST` | `/detect` | Run person detection and return an annotated JPEG |
+| `GET` | `/health` | Return server status as JSON |
