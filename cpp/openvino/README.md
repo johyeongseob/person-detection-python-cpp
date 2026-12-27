@@ -28,7 +28,9 @@ source /opt/intel/openvino/setupvars.sh
 This command applies the OpenVINO CMake and shared-library paths to the current
 shell. It does not reinstall OpenVINO. `/opt/intel/openvino` is the OpenVINO
 2026.5.0 archive that DL Streamer also uses (see [DL Streamer](#dl-streamer)).
-The COCO image results were measured with OpenVINO 2026.2.1.
+The COCO image results were measured with OpenVINO 2026.2.1 and the detector
+code from before the Phase 2 buffer reuse (commit `3994390`); the current
+detector gives the same accuracy and higher end-to-end throughput.
 
 GPU availability must first be verified through the Intel compute runtime:
 
@@ -124,6 +126,14 @@ Generated artifacts:
 ```text
 outputs/yolo11n/openvino_gpu_coco_val2017_person_predictions.json
 results/yolo11n/openvino_gpu_coco_person_metrics.json
+```
+
+The evaluation runs on the iGPU by default. To run it on the CPU, pass the
+device to both commands; the artifacts are then named `openvino_cpu_*`:
+
+```bash
+./cpp/build-openvino/evaluate_coco_person_openvino --device CPU
+python evaluation/evaluate_openvino_coco_person.py --device cpu
 ```
 
 Accuracy is calculated by the shared tools under `evaluation/`.

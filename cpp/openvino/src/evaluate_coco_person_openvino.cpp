@@ -5,6 +5,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -24,11 +25,11 @@ constexpr int kMaxDetections = 100;
 constexpr int kCocoPersonCategoryId = 1;
 constexpr std::size_t kDefaultWarmupIterations = 10;
 constexpr std::size_t kProgressInterval = 100;
-constexpr const char* kDevice = "GPU";
 
 struct Options {
     std::size_t limit = 0;
     std::size_t warmup_iterations = kDefaultWarmupIterations;
+    std::string device = "GPU";  // OpenVINO device name: CPU or GPU
 };
 
 struct Prediction {
@@ -45,13 +46,25 @@ Options parse_options(int argc, char* argv[]) {
             options.limit = std::stoul(argv[++index]);
         } else if (argument == "--warmup" && index + 1 < argc) {
             options.warmup_iterations = std::stoul(argv[++index]);
+        } else if (argument == "--device" && index + 1 < argc &&
+                   (std::string{argv[index + 1]} == "CPU" ||
+                    std::string{argv[index + 1]} == "GPU")) {
+            options.device = argv[++index];
         } else {
             throw std::invalid_argument(
                 "Usage: evaluate_coco_person_openvino "
-                "[--limit N] [--warmup N]");
+                "[--limit N] [--warmup N] [--device CPU|GPU]");
         }
     }
     return options;
+}
+
+// "CPU" -> "cpu", used in file names and the runtime summary.
+std::string lowercase(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return text;
 }
 
 std::vector<std::filesystem::path> collect_images(
@@ -125,6 +138,7 @@ void write_predictions(
 
 void write_runtime_summary(
     const std::filesystem::path& path,
+    const std::string& device,
     std::size_t image_count,
     std::size_t prediction_count,
     std::size_t warmup_iterations,
@@ -159,7 +173,7 @@ void write_runtime_summary(
          << "    \"predictions\": " << prediction_count << "\n"
          << "  },\n"
          << "  \"performance\": {\n"
-         << "    \"device\": \"gpu\",\n"
+         << "    \"device\": \"" << lowercase(device) << "\",\n"
          << "    \"warmup_iterations\": " << warmup_iterations << ",\n"
          << "    \"wall_time_seconds\": " << wall_time_seconds << ",\n"
          << "    \"throughput_images_per_second\": "
@@ -172,7 +186,7 @@ void write_runtime_summary(
          << "  },\n"
          << "  \"environment\": {\n"
          << "    \"openvino\": \"" << version.buildNumber << "\",\n"
-         << "    \"openvino_device\": \"GPU\",\n"
+         << "    \"openvino_device\": \"" << device << "\",\n"
          << "    \"opencv_cpp\": \"" << CV_VERSION << "\"\n"
          << "  }\n"
          << "}\n";
@@ -193,13 +207,13 @@ int main(int argc, char* argv[]) {
             options.limit == 0
                 ? ""
                 : "_" + std::to_string(image_paths.size()) + "_images";
+        const std::string device_name = lowercase(options.device);
         const std::filesystem::path prediction_path =
-            "outputs/yolo11n/"
-            "openvino_gpu_coco_val2017_person_predictions" + suffix +
-            ".json";
+            "outputs/yolo11n/openvino_" + device_name +
+            "_coco_val2017_person_predictions" + suffix + ".json";
         const std::filesystem::path runtime_path =
-            "results/yolo11n/openvino_gpu_coco_person_runtime" + suffix +
-            ".json";
+            "results/yolo11n/openvino_" + device_name +
+            "_coco_person_runtime" + suffix + ".json";
 
         std::cout << "\nEvaluation settings\n"
                   << "  Images:               " << image_paths.size() << '\n'
@@ -207,14 +221,14 @@ int main(int argc, char* argv[]) {
                   << "  Confidence threshold: " << kConfidenceThreshold << '\n'
                   << "  NMS IoU threshold:    " << kNmsIouThreshold << '\n'
                   << "  Input size:           " << kInputSize << '\n'
-                  << "  Device:               gpu\n"
+                  << "  Device:               " << device_name << '\n'
                   << "  Runtime:              OpenVINO C++\n"
                   << "  Warm-up iterations:   "
                   << options.warmup_iterations << std::endl;
 
         OpenVinoPersonDetector detector{
             model_path.string(),
-            kDevice,
+            options.device,
             kInputSize,
             kConfidenceThreshold,
             kNmsIouThreshold,
@@ -274,6 +288,7 @@ int main(int argc, char* argv[]) {
         write_predictions(prediction_path, predictions);
         write_runtime_summary(
             runtime_path,
+            options.device,
             image_paths.size(),
             predictions.size(),
             options.warmup_iterations,

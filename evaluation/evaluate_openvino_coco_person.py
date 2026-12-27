@@ -18,8 +18,14 @@ COCO_PERSON_CATEGORY_ID = 1
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse the optional smoke-test image limit."""
+    """Parse the device and the optional smoke-test image limit."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "gpu"),
+        default="gpu",
+        help="OpenVINO device the predictions were made on (default: gpu).",
+    )
     parser.add_argument(
         "--limit",
         type=int,
@@ -46,21 +52,22 @@ def evaluate(args: argparse.Namespace) -> None:
     if args.limit is not None:
         image_ids = image_ids[: args.limit]
     suffix = "" if args.limit is None else f"_{len(image_ids)}_images"
+    prefix = f"openvino_{args.device}"
 
     prediction_file = (
         PROJECT_ROOT
         / "outputs/yolo11n"
-        / f"openvino_gpu_coco_val2017_person_predictions{suffix}.json"
+        / f"{prefix}_coco_val2017_person_predictions{suffix}.json"
     )
     runtime_file = (
         PROJECT_ROOT
         / "results/yolo11n"
-        / f"openvino_gpu_coco_person_runtime{suffix}.json"
+        / f"{prefix}_coco_person_runtime{suffix}.json"
     )
     metrics_file = (
         PROJECT_ROOT
         / "results/yolo11n"
-        / f"openvino_gpu_coco_person_metrics{suffix}.json"
+        / f"{prefix}_coco_person_metrics{suffix}.json"
     )
 
     predictions = load_json(prediction_file)
