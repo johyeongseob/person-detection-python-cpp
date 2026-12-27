@@ -1,7 +1,9 @@
 # Real-Time Person Detection on Intel iGPU
 
 **[Live demo](https://johyeongseob.com/person-detection-python-cpp/)**: YOLO11n
-person detection running in your browser with ONNX Runtime Web.
+person detection running on your own device in the browser (ONNX Runtime Web,
+WebGPU).\
+**Privacy:** webcam frames and files are processed locally and never uploaded.
 
 ![YOLO11n person detection on four Intel sample videos](images/video_demo.gif)
 
