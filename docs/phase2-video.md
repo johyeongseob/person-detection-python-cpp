@@ -110,10 +110,11 @@ match pipeline C with 2 requests: the LATENCY hint with 2 infer requests.
 | C vs D | +4% to +8% | | +20% to +39% | |
 
 - With the default settings, the hand-written pipeline is 4% to 8% faster.
-  With the THROUGHPUT hint, it is 20% to 39% faster. `gvadetect` reached its
-  best throughput while using fewer CPU cores (7.7 to 11.0, against 11.3 to
-  12.0 for pipeline C), so the gap is not explained by CPU time alone. Its
-  internal stages were not profiled.
+  With the THROUGHPUT hint, it is 20% to 39% faster: the hint raises pipeline
+  D by 15% to 17%, against 28% to 51% for pipeline C with 4 requests.
+  `gvadetect` reached its best throughput while using fewer CPU cores (7.7 to
+  11.0, against 11.3 to 12.0 for pipeline C), so the gap is not explained by
+  CPU time alone. Its internal stages were not profiled.
 - The two pipelines prepare the input differently. `gvadetect` takes the
   decoder's I420 frames directly and preprocesses them with OpenCV on the CPU,
   while pipeline C converts frames to BGR first. Person detections differ by

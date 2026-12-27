@@ -84,28 +84,18 @@ sample videos.
 
 ![Video pipeline throughput by resolution](images/video_throughput.png)
 
-The chart is created from the result files with
-[`evaluation/create_video_throughput_chart.py`](evaluation/create_video_throughput_chart.py).
-
-Throughput (frames per second):
+End-to-end throughput in frames per second. Percentages for B and C are
+against the row above.
 
 | Pipeline | 480p | 720p | 1080p |
 | --- | ---: | ---: | ---: |
 | A. OpenCV `VideoCapture` (FFmpeg), sequential inference | 291.5 | 264.1 | 211.9 |
-| B. GStreamer `queue` + `appsink`, sequential inference | 303.9 | 295.3 | 275.9 |
-| C. B + asynchronous inference, 2 infer requests | 436.5 | 432.4 | 392.4 |
-| C. B + asynchronous inference, THROUGHPUT hint, 4 infer requests | **660.8** | **647.8** | **501.6** |
+| B. GStreamer `queue` + `appsink`, sequential inference | 303.9 (+4%) | 295.3 (+12%) | 275.9 (+30%) |
+| C. B + asynchronous inference, 2 infer requests | 436.5 (+44%) | 432.4 (+46%) | 392.4 (+42%) |
+| C. B + asynchronous inference, THROUGHPUT hint, 4 infer requests | **660.8 (+51%)** | **647.8 (+50%)** | **501.6 (+28%)** |
 | D. DL Streamer `gvadetect`, default settings | 420.1 | 399.8 | 365.1 |
 | D. DL Streamer `gvadetect`, THROUGHPUT hint | 491.8 | 465.5 | 418.5 |
 | Best (C) vs A | 2.27x | 2.45x | 2.37x |
-
-Each step of pipelines A to C against the previous one:
-
-| Step | 480p | 720p | 1080p |
-| --- | ---: | ---: | ---: |
-| GStreamer decoding (A to B) | +4% | +12% | +30% |
-| Asynchronous inference, 2 requests (B to C) | +44% | +46% | +42% |
-| THROUGHPUT hint, 4 requests | +51% | +50% | +28% |
 
 - **GStreamer decoding (A to B):** decoding runs ahead in GStreamer threads,
   so the detector rarely waits for a frame: +30% at 1080p, where decoding
@@ -122,8 +112,7 @@ Each step of pipelines A to C against the previous one:
 
 Measurement setup, per-stage times, infer request settings, sustained load,
 RTSP details, and the buffer reuse fix are in
-[`docs/phase2-video.md`](docs/phase2-video.md). Commands are in
-[`cpp/openvino/README.md`](cpp/openvino/README.md#video-benchmark).
+[`docs/phase2-video.md`](docs/phase2-video.md).
 
 ## Browser Demo
 
