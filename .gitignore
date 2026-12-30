@@ -29,6 +29,11 @@ models/
 cpp/build/
 cpp/build-openvino/
 
+# colcon build artifacts of the ROS 2 workspace
+ros2/build/
+ros2/install/
+ros2/log/
+
 # Downloaded C++ SDKs
 cpp/third_party/
 

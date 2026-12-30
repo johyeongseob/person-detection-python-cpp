@@ -1,0 +1,84 @@
+{
+  "pipeline": {
+    "name": "ros2_oep",
+    "description": "Robotics AI Suite OpenVINO YOLOv8 node (ros-jazzy-openvino-yolov8)",
+    "input_topic": "/camera/image_raw",
+    "result_topic": "/pipeline1/camera/image_raw/yolo_frame",
+    "result_type": "yolo_msgs/msg/YoloFrame",
+    "result_message_bytes": 6221500,
+    "reliable": true,
+    "queue_depth": 10,
+    "publish_rate": 30.0,
+    "config": "ros2/configs/oep_yolov8_benchmark.toml"
+  },
+  "video": {
+    "path": "datasets/videos/mot17/MOT17-04_1080p.mp4",
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml"
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_frames_excluded": 10,
+    "cooldown_frames_excluded": 30,
+    "fps": [
+      29.957811542613182,
+      29.903594828143593,
+      29.882350344026044
+    ],
+    "missed_frames": [
+      0,
+      1,
+      0
+    ],
+    "cpu_cores_used": [
+      {
+        "detector": 1.2090105101345123,
+        "publisher": 0.2550152224026219,
+        "monitor": 0.14567265034668933
+      },
+      {
+        "detector": 1.2059395724733073,
+        "publisher": 0.2576437292035315,
+        "monitor": 0.1131143562808303
+      },
+      {
+        "detector": 1.2080791795477204,
+        "publisher": 0.2545660481894009,
+        "monitor": 0.14447635675153692
+      }
+    ],
+    "decode_ms_mean": [
+      0.935004,
+      0.953386,
+      0.947177
+    ]
+  },
+  "summary": {
+    "mean_fps": 29.914585571594273,
+    "mean_missed_frames": 0.3333333333333333,
+    "mean_cpu_cores_used": {
+      "detector": 1.2076764207185133,
+      "publisher": 0.2557416665985181,
+      "monitor": 0.13442112112635218
+    }
+  },
+  "latency": {
+    "definition": "result arrival minus header.stamp (set right after decoding)",
+    "mean_ms": 103.95441377517332,
+    "p50_ms": 82.604921,
+    "p95_ms": 218.533472,
+    "max_ms": 398.964565
+  },
+  "environment": {
+    "ros_distro": "jazzy",
+    "rmw": "rmw_fastrtps_cpp (default)",
+    "python": "3.12.3"
+  }
+}

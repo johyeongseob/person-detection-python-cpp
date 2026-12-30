@@ -1,0 +1,33 @@
+# Configuration of the Robotics AI Suite (Open Edge Platform) YOLOv8 node
+# (ros-jazzy-openvino-yolov8), set up to run this repository's YOLO11n IR on the iGPU.
+# Run from the repository root:
+#   ros2 run yolo yolo --toml ros2/configs/oep_yolov8_pipeline.toml
+title = "Yolo Ros Node"
+
+[main]
+pipelines = ["pipeline1"]
+models = ["yolo11n"]
+
+[yolo11n]
+# The node does not expand ~, so the path is absolute.
+model_path = "/home/johyeongseob/person-detection-python-cpp/models/yolo11n/openvino/yolo11n.xml"
+model_path_bin = ""  # empty: OpenVINO reads yolo11n.bin next to the .xml
+
+[pipeline1]
+model = "yolo11n"
+device = "GPU"
+performance_mode = 1  # 1 = LATENCY
+priority = 1
+precision = 1         # 1 = PERFORMANCE execution mode (the GPU default, as in this repository)
+num_requests = 1
+map_frame = ""        # no TF lookup
+queue_size = 10
+workers = 2
+max_fps = -1
+publish_video = true
+publish_detections = true
+rgb_topic = ["/camera/image_raw"]
+rgb_topic_max_fps = [-1]
+rgbd_topic_rgb = []
+rgbd_topic_depth = []
+rgbd_topic_max_fps = []

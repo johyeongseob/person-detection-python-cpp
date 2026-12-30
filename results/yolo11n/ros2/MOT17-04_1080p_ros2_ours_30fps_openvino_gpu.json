@@ -1,0 +1,83 @@
+{
+  "pipeline": {
+    "name": "ros2_ours",
+    "description": "This repository's OpenVINO detector as a ROS 2 node",
+    "input_topic": "/camera/image_raw",
+    "result_topic": "/person_detector/detections",
+    "result_type": "vision_msgs/msg/Detection2DArray",
+    "result_message_bytes": 7068,
+    "reliable": true,
+    "queue_depth": 10,
+    "publish_rate": 30.0
+  },
+  "video": {
+    "path": "datasets/videos/mot17/MOT17-04_1080p.mp4",
+    "frames": 1050
+  },
+  "model": {
+    "path": "models/yolo11n/openvino/yolo11n.xml"
+  },
+  "device": {
+    "openvino_device": "GPU",
+    "name": "Intel(R) Graphics [0xb080] (iGPU)",
+    "logical_cpu_cores": 16
+  },
+  "runs": {
+    "count": 3,
+    "warmup_frames_excluded": 10,
+    "cooldown_frames_excluded": 30,
+    "fps": [
+      29.99588871894383,
+      29.92020110989374,
+      29.922424255778928
+    ],
+    "missed_frames": [
+      0,
+      0,
+      0
+    ],
+    "cpu_cores_used": [
+      {
+        "detector": 0.19987684073959544,
+        "publisher": 0.26985747698297563,
+        "monitor": 0.005424514688500664
+      },
+      {
+        "detector": 0.19873022727719716,
+        "publisher": 0.2676130310095855,
+        "monitor": 0.005508315645312483
+      },
+      {
+        "detector": 0.19744075109583673,
+        "publisher": 0.2672619723412396,
+        "monitor": 0.005358045113976661
+      }
+    ],
+    "decode_ms_mean": [
+      1.10403,
+      1.09905,
+      1.11415
+    ]
+  },
+  "summary": {
+    "mean_fps": 29.946171361538834,
+    "mean_missed_frames": 0,
+    "mean_cpu_cores_used": {
+      "detector": 0.19868260637087645,
+      "publisher": 0.2682441601112669,
+      "monitor": 0.005430291815929936
+    }
+  },
+  "latency": {
+    "definition": "result arrival minus header.stamp (set right after decoding)",
+    "mean_ms": 31.29365615148515,
+    "p50_ms": 28.385637,
+    "p95_ms": 49.833768,
+    "max_ms": 273.095215
+  },
+  "environment": {
+    "ros_distro": "jazzy",
+    "rmw": "rmw_fastrtps_cpp (default)",
+    "python": "3.12.3"
+  }
+}

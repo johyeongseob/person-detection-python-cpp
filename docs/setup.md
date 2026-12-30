@@ -2,8 +2,9 @@
 
 The data, model, and configuration shared by every pipeline. Commands for each
 runtime are in [`python/README.md`](../python/README.md),
-[`cpp/README.md`](../cpp/README.md), and
-[`cpp/openvino/README.md`](../cpp/openvino/README.md). Run all commands from
+[`cpp/README.md`](../cpp/README.md),
+[`cpp/openvino/README.md`](../cpp/openvino/README.md), and, for the ROS 2
+nodes of Phase 3, [`ros2/README.md`](../ros2/README.md). Run all commands from
 the repository root.
 
 ## Environment
