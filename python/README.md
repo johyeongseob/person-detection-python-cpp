@@ -6,8 +6,8 @@ root.
 
 ## Requirements
 
-- WSL 2 with Ubuntu 22.04
-- Python 3.10
+- WSL 2 with Ubuntu 24.04
+- Python 3.12
 - `python3-venv` and `python3-pip`
 - CPU PyTorch, Ultralytics, pycocotools, OpenCV, and PyYAML
 

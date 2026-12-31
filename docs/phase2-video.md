@@ -2,13 +2,14 @@
 
 How the video pipelines were measured, and what each step changed. The summary
 chart and throughput tables are in the
-[README](../README.md#phase-2-video-pipeline-on-intel-igpu). Commands to
-prepare the videos and run the benchmarks are in
+[README](../README.md#phase-2-video-pipeline-on-intel-igpu). The videos are
+prepared in [`docs/setup.md`](setup.md#videos), and the commands to run the
+benchmarks are in
 [`cpp/openvino/README.md`](../cpp/openvino/README.md#video-benchmark).
 
 The model is the official Ultralytics YOLO11n, used without further training,
 exported to ONNX and then to OpenVINO IR (see
-[`cpp/openvino/README.md`](../cpp/openvino/README.md#video-benchmark)).
+[`docs/setup.md`](setup.md#yolo11n)).
 
 ## Measurement Setup
 

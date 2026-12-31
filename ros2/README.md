@@ -12,6 +12,8 @@ of Intel's Robotics AI Suite (the "OEP node"). Measurements and results are in
 - ROS 2 Jazzy
 - OpenVINO 2026.5.0 in `/opt/intel/openvino`, the same as the Phase 2 programs
 - OpenCV 4.6.0 from Ubuntu (`libopencv-dev`)
+- The YOLO11n OpenVINO IR and the MOT17-04 videos, prepared as in
+  [`docs/setup.md`](../docs/setup.md)
 
 ## Install ROS 2 Jazzy
 

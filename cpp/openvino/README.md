@@ -143,20 +143,13 @@ Accuracy is calculated by the shared tools under `evaluation/`.
 The video benchmark also needs the GStreamer development packages:
 
 ```bash
-sudo apt install -y ffmpeg libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+sudo apt install -y libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
 ```
 
-Create the OpenVINO IR from the ONNX model, then download MOT17-04 and encode
-it at 1080p, 720p, and 480p. Only the MOT17-04 files are fetched from the
-official MOT17 archive:
-
-```bash
-bash scripts/prepare_yolo11n.sh
-.venv/bin/python -m pip install openvino==2026.5.0 remotezip
-.venv/bin/python scripts/prepare_yolo11n_openvino.py
-.venv/bin/python scripts/prepare_video_mot17.py
-```
+Prepare the [OpenVINO IR](../../docs/setup.md#yolo11n) and the
+[MOT17-04 videos](../../docs/setup.md#videos) as described in
+[`docs/setup.md`](../../docs/setup.md).
 
 Run the two pipelines on the iGPU. `--source opencv` decodes with OpenCV
 `VideoCapture` (FFmpeg backend), and `--source gstreamer` decodes with a
@@ -311,8 +304,10 @@ The README demo GIF shows detections on four Intel sample videos
 the video under `outputs/yolo11n/videos/`. Frames wider than 960 pixels are
 scaled down after detection so the boxes stay readable. It is not a benchmark.
 
+The sample videos are prepared as described in
+[`docs/setup.md`](../../docs/setup.md#videos).
+
 ```bash
-bash scripts/prepare_video_samples.sh
 for video in classroom worker-zone-detection people-detection person-bicycle-car-detection; do
   ./cpp/build-openvino/annotate_person_video_openvino \
     datasets/videos/intel_sample_videos/${video}.mp4
