@@ -6,14 +6,12 @@ on:
       - main
     paths:
       - "cpp/**"
-      - "web/**"
       - ".github/workflows/cpp-ci.yml"
   pull_request:
     branches:
       - main
     paths:
       - "cpp/**"
-      - "web/**"
       - ".github/workflows/cpp-ci.yml"
   workflow_dispatch:
 
@@ -67,13 +65,6 @@ jobs:
           test -x cpp/build/verify_yolo11n_onnx
           test -x cpp/build/detect_person_image
           test -x cpp/build/evaluate_coco_person
-          test -x cpp/build/person_detection_server
 
       - name: Run C++ tests
         run: ctest --test-dir cpp/build --output-on-failure
-
-      - name: Verify web assets
-        run: |
-          test -f web/index.html
-          test -f web/style.css
-          test -f web/app.js

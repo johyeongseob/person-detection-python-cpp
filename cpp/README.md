@@ -12,9 +12,8 @@ implementation.
 - CMake
 - ONNX Runtime C++ 1.23.2
 - OpenCV C++ for image processing and visualization
-- cpp-httplib for the HTTP server
 - YOLO11n exported to ONNX
-- WSL 2 with Ubuntu 22.04
+- WSL 2 with Ubuntu 24.04
 
 YOLO11n is exported from PyTorch to ONNX and executed in C++ with ONNX
 Runtime.
@@ -56,25 +55,6 @@ The generated model is stored at:
 ```text
 models/yolo11n/yolo11n.onnx
 ```
-
-## Current Layout
-
-```text
-cpp/
-|-- CMakeLists.txt
-|-- include/
-|   `-- person_detector.hpp
-|-- openvino/
-|   `-- README.md
-|-- src/
-|   |-- detect_person_image.cpp
-|   |-- evaluate_coco_person.cpp
-|   |-- person_detector.cpp
-|   |-- person_detection_server.cpp
-|   `-- verify_yolo11n_onnx.cpp
-`-- README.md
-```
-
 
 ## Build and Run
 
@@ -128,24 +108,3 @@ are written under `outputs/yolo11n/`, while the compact metrics summary is
 written to `results/yolo11n/cpp_coco_person_metrics.json`. The C++ program
 writes runtime fields first, and the shared COCOeval command adds AP and AR to
 the same JSON file.
-
-## HTTP Server
-
-The HTTP server runs the C++ CPU detector behind a browser image-upload page.
-Start it from the repository root, then open <http://localhost:8080> and
-upload an image:
-
-```bash
-./cpp/build/person_detection_server
-```
-
-The model path, port, and web folder can be passed in that order (defaults:
-`models/yolo11n/yolo11n.onnx`, `8080`, and `web`). The model is loaded once
-when the server starts. Each `POST /detect` request runs the detector and
-returns a JPEG with person bounding boxes.
-
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `GET` | `/` | Browser image-upload interface |
-| `POST` | `/detect` | Run person detection and return an annotated JPEG |
-| `GET` | `/health` | Return server status as JSON |
