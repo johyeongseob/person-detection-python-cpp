@@ -13,14 +13,20 @@ from the Intel IoT DevKit [sample videos](https://github.com/intel-iot-devkit/sa
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), trimmed, scaled,
 and annotated.*
 
+## Overview
+
 YOLO11n person detection in C++ with OpenVINO, on an Intel Arc B390 iGPU.
 
 - **Phase 1: Image detection.** The detector was ported from Python/PyTorch to
   C++ (ONNX Runtime and OpenVINO) and evaluated on COCO val2017. Model latency
-  on the iGPU is 8.30x lower than PyTorch on the CPU, with the same accuracy.
+  on the iGPU is **8.30x** lower than PyTorch on the CPU, with the same accuracy.
 - **Phase 2: Video pipeline.** GStreamer decoding and asynchronous inference
-  raised 1080p throughput from 211.9 to 501.6 FPS (2.37x). The pipeline is
+  raised 1080p throughput from 211.9 to 501.6 FPS (**2.37x**). The pipeline is
   compared with Intel DL Streamer and extended to RTSP camera input.
+- **Phase 3: ROS 2 node.** The detector runs as a ROS 2 Jazzy node. Compared
+  with Intel's OpenVINO YOLOv8 ROS 2 node on the same model, it has **1.66x** the
+  throughput and **2.9x** lower median latency at 30 FPS, with **one sixth** of
+  the CPU.
 
 ## Phase 1: Image Detection on COCO
 
@@ -118,6 +124,20 @@ Measurement setup, per-stage times, infer request settings, sustained load,
 RTSP details, and the buffer reuse fix are in
 [`docs/phase2-video.md`](docs/phase2-video.md).
 
+## Phase 3: ROS 2 Node
+
+The OpenVINO C++ detector runs as a ROS 2 Jazzy node that publishes
+`vision_msgs/Detection2DArray`. It is compared with Intel's OpenVINO YOLOv8
+ROS 2 node on the same YOLO11n model and 1080p MOT17-04 video.
+
+| Node | Max throughput | Latency p50 at 30 fps | CPU at 30 fps |
+| --- | ---: | ---: | ---: |
+| Intel OpenVINO YOLOv8 node | 111.7 FPS | 82.6 ms | 1.21 cores |
+| This project | **185.8 FPS (1.66x)** | **28.4 ms (2.9x)** | **0.20 cores** |
+
+Measurement details are in [`docs/phase3-ros2.md`](docs/phase3-ros2.md), and
+build and run steps in [`ros2/README.md`](ros2/README.md).
+
 ## Browser Demo
 
 **Live demo:** <https://johyeongseob.com/person-detection-python-cpp/>
@@ -131,33 +151,6 @@ first 50 COCO val2017 images within 1.6 px.
 
 How it works, the check against the C++ detector, reference speed, and how to
 run it locally are in [`browser-demo/README.md`](browser-demo/README.md).
-
-## Repository Layout
-
-```text
-.
-|-- .github/workflows/       C++ CI and the browser demo deployment
-|-- configs/                 Shared experiment settings
-|-- python/                  Python programs, dependencies, and documentation
-|-- cpp/                     C++17, CMake, and C++ documentation
-|-- web/                     Browser interface for the C++ HTTP server
-|-- browser-demo/            In-browser demo with ONNX Runtime Web
-|-- docs/                    Phase 1 and Phase 2 measurement details
-|-- scripts/                 Model, video, RTSP, and demo preparation scripts
-|-- evaluation/              Shared COCO evaluation and comparison tools
-|-- datasets/                Downloaded data and dataset utilities
-|-- models/                  Models shared by Python and C++
-|-- outputs/                 Generated images and raw predictions
-|-- results/                 Compact evaluation summaries tracked by Git
-|-- images/                  Images and charts shown in the documentation
-|-- .gitignore
-|-- LICENSE                  AGPL-3.0
-`-- README.md
-```
-
-Datasets, model weights, and generated outputs are excluded from Git. Python
-and C++ share the same `configs/`, `datasets/`, `models/`, and `outputs/`
-directories to support fair comparisons.
 
 ## Setup
 

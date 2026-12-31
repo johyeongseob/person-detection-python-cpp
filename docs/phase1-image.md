@@ -13,8 +13,8 @@ further training. The same weights run in all four detectors:
 | Detector | Model file | How it is made |
 | --- | --- | --- |
 | PyTorch CPU | `yolo11n.pt` | Downloaded by Ultralytics |
-| ONNX Runtime CPU | `yolo11n.onnx` | Exported by Ultralytics: input 640 x 640, opset 12, no NMS in the model ([`scripts/prepare_yolo11n.sh`](../scripts/prepare_yolo11n.sh)) |
-| OpenVINO CPU and iGPU | `yolo11n.xml` | Converted from the ONNX model and saved as FP32, not compressed to FP16 ([`scripts/prepare_yolo11n_openvino.py`](../scripts/prepare_yolo11n_openvino.py)) |
+| ONNX Runtime CPU | `yolo11n.onnx` | Exported by Ultralytics ([`scripts/prepare_yolo11n.sh`](../scripts/prepare_yolo11n.sh)) |
+| OpenVINO CPU and iGPU | `yolo11n.xml` / `.bin` | Converted from the ONNX model and saved as FP32 ([`scripts/prepare_yolo11n_openvino.py`](../scripts/prepare_yolo11n_openvino.py)) |
 
 ## Evaluation Setup
 
@@ -31,8 +31,7 @@ further training. The same weights run in all four detectors:
 | OS | WSL 2, Ubuntu 24.04 |
 
 The low confidence threshold of 0.001 is the usual setting for COCO AP: it
-keeps low-score boxes so the precision-recall curve is complete. The demos and
-the video benchmarks use 0.25.
+keeps low-score boxes so the precision-recall curve is complete.
 
 ## Metrics
 
@@ -41,7 +40,6 @@ the video benchmarks use 0.25.
 - **Model latency:** the time of the model call alone, the mean over 5,000
   images. Python uses the inference time Ultralytics reports; the C++
   detectors time the ONNX Runtime `Run()` call or the OpenVINO `infer()` call.
-  Image reading, preprocessing, and postprocessing are not included.
 - **End-to-end throughput:** images divided by the wall time of the whole
   loop: reading each image, preprocessing, inference, and postprocessing.
 
