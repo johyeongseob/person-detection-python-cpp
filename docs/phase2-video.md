@@ -24,23 +24,21 @@ exported to ONNX and then to OpenVINO IR (see
 | Software | WSL 2 Ubuntu 24.04, Intel GPU compute runtime 26.40, OpenVINO 2026.5.0, OpenCV 4.6.0 |
 | GStreamer | 1.24.2 for pipelines A to C; 1.28.8, bundled with DL Streamer 2026.3.0, for pipeline D |
 
-The laptop lowers its power limit after 20 to 30 seconds of heavy load, which
-cut throughput by up to 25% in back-to-back runs, so every setting starts
-after 75 seconds idle. Throughput under continuous load is measured
-[below](#sustained-load).
+Heavy load lowers the laptop's power limit after 20 to 30 seconds, so every
+setting starts after 75 seconds idle.
 
 Terms used in the tables:
 
 - **Sequential inference (A, B):** each frame waits for its inference result
   before the next frame is prepared, so the CPU and the iGPU take turns.
-- **Infer requests (C, D):** the number of frames whose inference can be in
-  flight at the same time. With 2 or more, the CPU prepares the next frame
+- **Infer requests (C, D):** how many frames can be sent for inference before
+  the first result comes back. With 2 or more, the CPU prepares the next frame
   while the iGPU runs inference on the current one.
 - **THROUGHPUT hint:** an OpenVINO setting that favors frames per second over
   the delay of each frame. It splits the iGPU into 2 streams, so two
   inferences run at the same time. The default LATENCY hint uses one stream.
 
-## GStreamer Decoding
+## A → B: GStreamer Decoding
 
 Per-frame stage times at 1080p (mean):
 
@@ -50,26 +48,24 @@ Per-frame stage times at 1080p (mean):
 | B. GStreamer | 0.04 ms | 0.69 ms | 2.44 ms | 0.44 ms | 3.62 ms | 6.5 of 16 |
 
 In pipeline B, decoding runs ahead in GStreamer threads behind the `queue`, so
-*Decode* is only the time spent waiting for the next frame. The gain grows with
-resolution because decoding cost grows with it: at 1080p, about 1.1 ms of
-decoding moves off the critical path, at the cost of more CPU time. Inference
-is now about two thirds of each frame.
+*Decode* is only the wait for the next frame. About 0.85 ms per 1080p frame
+leaves the critical path, at the cost of more CPU time; the gain grows with
+resolution. Inference is now about two thirds of each frame.
 
-## Asynchronous Inference
+## B → C: Asynchronous Inference
 
 In pipelines A and B, `infer()` blocks: the CPU waits while the iGPU runs
 inference, and the iGPU waits while the CPU decodes, preprocesses, and
-postprocesses. Pipeline C keeps several infer requests in flight with
+postprocesses. Pipeline C sends several frames for inference at once with
 `start_async()`. While the iGPU runs inference on one frame, the CPU prepares
 the next frame and postprocesses the previous one. Results are collected in
-frame order, and each infer request owns its own reused buffers. Detection
-counts are identical to sequential inference.
+frame order, and detection counts match sequential inference.
 
 - **Two infer requests** remove the idle time on both sides: +42% to +46% over
   pipeline B.
-- **OpenVINO's THROUGHPUT hint** additionally splits the iGPU into 2 streams
-  that run two inferences at the same time, and recommends 4 infer requests.
-  This adds about 50% at 480p and 720p.
+- **OpenVINO's THROUGHPUT hint** runs two inferences at the same time on 2
+  iGPU streams. With the 4 infer requests it recommends, this adds about 50%
+  at 480p and 720p.
 - **At 1080p** the hint adds 28%. The CPU now uses 12 of 16 cores, and
   decoding is the CPU work that grows with resolution, so the bottleneck moves
   from the iGPU to CPU decoding.
@@ -86,22 +82,21 @@ Infer requests and frame latency (1080p):
 | C. THROUGHPUT hint, 4 requests | **501.6 fps** | 9.05 ms | 12.89 ms | 12.0 |
 | C. THROUGHPUT hint, 8 requests | 515.5 fps | 16.35 ms | 21.11 ms | 12.2 |
 
-With a single iGPU stream (the default LATENCY hint), more than 2 requests only
-add queueing: 4 requests give the same throughput as 2 at almost twice the
-latency. With 2 streams, 4 requests keep both streams busy. 8 requests add 3%,
-which is within the run-to-run spread, at almost twice the latency. The
-THROUGHPUT hint with 2 requests has the lowest latency of the asynchronous
-settings, and with 4 requests the best balance of throughput and latency.
-Every setting stays well within the 33 ms frame interval of a 30 fps camera.
+With one iGPU stream (the default LATENCY hint), more than 2 requests only add
+queueing: 4 requests give the same throughput as 2 at almost twice the
+latency. With 2 streams, 4 requests keep both streams busy; 8 add only 3%,
+within the run-to-run spread, at almost twice the latency. Every setting stays
+well within the 33 ms frame interval of a 30 fps camera.
 
-## DL Streamer (Pipeline D)
+## C vs D: DL Streamer
 
 [DL Streamer](https://github.com/open-edge-platform/dlstreamer) is Intel's
 GStreamer framework for video analytics. Its `gvadetect` element does
 preprocessing, OpenVINO inference, and YOLO11 post-processing in one element.
 Pipeline D keeps the decoder front end of pipelines B and C and replaces the
-C++ detector with `gvadetect`, using the same OpenVINO IR. Its default settings
-match pipeline C with 2 requests: the LATENCY hint with 2 infer requests.
+C++ detector with `gvadetect`, using the same OpenVINO IR. Its default
+settings, the LATENCY hint with 2 infer requests, match pipeline C with 2
+requests.
 
 | Resolution | C, 2 requests | D, default | C, THROUGHPUT | D, THROUGHPUT |
 | --- | ---: | ---: | ---: | ---: |
@@ -110,9 +105,8 @@ match pipeline C with 2 requests: the LATENCY hint with 2 infer requests.
 | 1080p | 392.4 fps | 365.1 fps | **501.6 fps** | 418.5 fps |
 | C vs D | +4% to +8% | | +20% to +39% | |
 
-- With the default settings, the hand-written pipeline is 4% to 8% faster.
-  With the THROUGHPUT hint, it is 20% to 39% faster: the hint raises pipeline
-  D by 15% to 17%, against 28% to 51% for pipeline C with 4 requests.
+- The THROUGHPUT hint raises pipeline D by 15% to 17%, against 28% to 51% for
+  pipeline C with 4 requests.
   `gvadetect` reached its best throughput while using fewer CPU cores (7.7 to
   11.0, against 11.3 to 12.0 for pipeline C), so the gap is not explained by
   CPU time alone. Its internal stages were not profiled.
@@ -121,27 +115,12 @@ match pipeline C with 2 requests: the LATENCY hint with 2 infer requests.
   while pipeline C converts frames to BGR first. Person detections differ by
   at most 1% (17,614 / 17,798 / 17,574 against 17,634 / 17,622 / 17,481).
 - `gvadetect` has no option to keep only one class, so it post-processes all
-  80 COCO classes, and only `person` detections are counted. Detections are
-  counted in a separate, untimed run.
+  80 COCO classes; only `person` detections are counted, in a separate untimed
+  run.
 - In a quick check, `pre-process-backend=ie`, which moves resizing into the
   OpenVINO model, changed throughput by less than 5%. Hardware video decoding
   (VA-API) is not available in this WSL 2 setup, so decoding stays on the CPU
   in every pipeline.
-
-## Sustained Load
-
-Each setting above runs for about 10 seconds after an idle period. For
-continuous video, the 1080p THROUGHPUT settings were also run 60 times in a
-row (about 3 minutes):
-
-| 1080p, THROUGHPUT hint | First 3 runs | Last 20 runs | Change |
-| --- | ---: | ---: | ---: |
-| C, 4 requests | 513.9 fps | 397.9 fps | -23% |
-| D, DL Streamer | 421.1 fps | 320.8 fps | -24% |
-
-As noted in the [measurement setup](#measurement-setup), throughput drops when
-the power limit is lowered, then stays roughly level. Pipeline C stays 24%
-ahead of pipeline D under continuous load.
 
 ## RTSP Camera Input
 
@@ -157,23 +136,21 @@ only the file reader is replaced, and decoding and everything after it are
 unchanged.
 
 - **Frames:** each run processes 1,050 frames, one full loop of the video.
-  Person detections are identical to the file input (17,481 for B and C, 17,574
-  for D), so every frame arrives and is decoded completely.
+  Person detections match the file input, so every frame arrives and is
+  decoded completely.
 - **Missed frames:** counted from gaps in the frame timestamps.
 - **Latency:** from a frame's arrival at the receiver until its detections are
-  ready. `rtspsrc` timestamps each frame from the time its data arrived.
-  Encoding and sending on the camera side are not included.
+  ready. Encoding and sending on the camera side are not included.
 - **Runs:** measured as in the [setup](#measurement-setup), but timed from the
   first frame, so connecting and waiting for the first keyframe are excluded.
-  One stream (one camera) was measured; several streams at once were not.
 
-| 1080p, one RTSP stream | Frames per second | Missed frames | Latency (mean) | Latency (p95) | Latency (max) | CPU cores used |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| B. Sequential inference | 30.02 | 0 | 45.7 ms | 50.1 ms | 58.5 ms | 0.6 |
-| C. THROUGHPUT hint, 4 requests, before the change below | 30.03 | 0 | 175.0 ms | 179.5 ms | 185.6 ms | 0.6 |
-| C. THROUGHPUT hint, 4 requests | 30.03 | 0 | **46.1 ms** | 50.4 ms | 78.4 ms | 0.5 |
-| D. DL Streamer, default settings | 30.00 | 0 | 45.5 ms | 50.1 ms | 62.5 ms | 0.6 |
-| D. DL Streamer, THROUGHPUT hint | 30.00 | 0 | 45.4 ms | 49.7 ms | 57.4 ms | 0.6 |
+| 1080p, one RTSP stream | Latency (mean) | Latency (p95) | Latency (max) | CPU cores used |
+| --- | ---: | ---: | ---: | ---: |
+| B. Sequential inference | 45.7 ms | 50.1 ms | 58.5 ms | 0.6 |
+| C. THROUGHPUT hint, 4 requests, before the change below | 175.0 ms | 179.5 ms | 185.6 ms | 0.6 |
+| C. THROUGHPUT hint, 4 requests | **46.1 ms** | 50.4 ms | 78.4 ms | 0.5 |
+| D. DL Streamer, default settings | 45.5 ms | 50.1 ms | 62.5 ms | 0.6 |
+| D. DL Streamer, THROUGHPUT hint | 45.4 ms | 49.7 ms | 57.4 ms | 0.6 |
 
 - **All pipelines keep up** with one 30 fps camera, with no missed frames and a
   latency of about 46 ms. Preprocessing, inference and postprocessing take
@@ -187,10 +164,9 @@ unchanged.
   for the next frame, which brought latency down to 46 ms (3.8x lower) with
   the same 4 requests. File-input throughput did not change.
 - **DL Streamer start-up:** `gvadetect` compiles the model when the pipeline
-  starts. A file simply waits, but a camera keeps sending, so the frames that
-  arrive in the first 1.2 seconds queue up, and the first frames waited up to
-  1.25 seconds for their detections. The D results skip the first 3 seconds
-  of each run; the C++ pipelines compile the model before connecting.
+  starts, so camera frames that arrive meanwhile queue up, and the first frames
+  waited up to 1.25 seconds for their detections. The D results skip the first
+  3 seconds of each run; the C++ pipelines compile the model before connecting.
 - **Not measured:** how many cameras one iGPU can serve at once. One stream
   uses about 6% of pipeline C's 1080p file throughput (501.6 fps), so about 16
   streams is only a theoretical upper bound; per-stream decoding on the CPU
@@ -216,11 +192,9 @@ why: the detector allocated new letterbox, blob, and input-tensor buffers for
 every frame, and glibc returned these multi-megabyte buffers to the operating
 system after each frame, causing about 1,800 page faults per frame.
 
-The detector now allocates these buffers once. It letterboxes into a reused
-canvas and writes the normalized RGB planes directly into the input tensor
-owned by the OpenVINO infer request, so no intermediate blob or copy is needed.
-Detections are unchanged: the old and new detectors produced identical boxes
-and scores on both CPU and iGPU.
+The detector now allocates these buffers once and writes the preprocessed
+image directly into the OpenVINO input tensor, with no intermediate copy. The
+old and new detectors produced identical boxes and scores on both CPU and iGPU.
 
 | Pipeline A, 480p, iGPU | Before | After |
 | --- | ---: | ---: |

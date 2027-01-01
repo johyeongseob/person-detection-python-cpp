@@ -23,10 +23,6 @@ YOLO11n person detection in C++ with OpenVINO, on an Intel Arc B390 iGPU.
 - **Phase 2: Video pipeline.** GStreamer decoding and asynchronous inference
   raised 1080p throughput from 211.9 to 501.6 FPS (**2.37x**). The pipeline is
   compared with Intel DL Streamer and extended to RTSP camera input.
-- **Phase 3: ROS 2 node.** The detector runs as a ROS 2 Jazzy node. Compared
-  with Intel's OpenVINO YOLOv8 ROS 2 node on the same model, it has **1.66x** the
-  throughput and **2.9x** lower median latency at 30 FPS, with **one sixth** of
-  the CPU.
 
 ## Phase 1: Image Detection on COCO
 
@@ -120,23 +116,8 @@ against the row above.
   with no missed frames. Collecting finished results without waiting for the
   next frames cut pipeline C's latency from 175 to 46 ms.
 
-Measurement setup, per-stage times, infer request settings, sustained load,
-RTSP details, and the buffer reuse fix are in
+Measurement setup, per-stage times, infer request settings, RTSP details, and the buffer reuse fix are in
 [`docs/phase2-video.md`](docs/phase2-video.md).
-
-## Phase 3: ROS 2 Node
-
-The OpenVINO C++ detector runs as a ROS 2 Jazzy node that publishes
-`vision_msgs/Detection2DArray`. It is compared with Intel's OpenVINO YOLOv8
-ROS 2 node on the same YOLO11n model and 1080p MOT17-04 video.
-
-| Node | Max throughput | Latency p50 at 30 fps | CPU at 30 fps |
-| --- | ---: | ---: | ---: |
-| Intel OpenVINO YOLOv8 node | 111.7 FPS | 82.6 ms | 1.21 cores |
-| This project | **185.8 FPS (1.66x)** | **28.4 ms (2.9x)** | **0.20 cores** |
-
-Measurement details are in [`docs/phase3-ros2.md`](docs/phase3-ros2.md), and
-build and run steps in [`ros2/README.md`](ros2/README.md).
 
 ## Browser Demo
 

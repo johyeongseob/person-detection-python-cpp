@@ -2,9 +2,8 @@
 
 The data, model, and configuration shared by every pipeline. Commands for each
 runtime are in [`python/README.md`](../python/README.md),
-[`cpp/README.md`](../cpp/README.md),
-[`cpp/openvino/README.md`](../cpp/openvino/README.md), and, for the ROS 2
-nodes of Phase 3, [`ros2/README.md`](../ros2/README.md). Run all commands from
+[`cpp/README.md`](../cpp/README.md), and
+[`cpp/openvino/README.md`](../cpp/openvino/README.md). Run all commands from
 the repository root.
 
 ## Environment
@@ -61,7 +60,7 @@ unzip -q datasets/coco/annotations_trainval2017.zip -d datasets/coco
 
 ## Videos
 
-The Phase 2 video benchmark and the Phase 3 ROS 2 nodes use MOT17-04. The
+The Phase 2 video benchmark uses MOT17-04. The
 script fetches only the MOT17-04 frames from the official MOT17 archive and
 encodes them at 1080p, 720p, and 480p. It uses the `.venv` created above:
 

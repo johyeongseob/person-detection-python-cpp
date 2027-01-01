@@ -73,34 +73,6 @@ The image, output, and model paths can be overridden in that order:
   models/yolo11n/openvino/yolo11n.xml
 ```
 
-## Files
-
-```text
-cpp/openvino/
-|-- CMakeLists.txt
-|-- include/
-|   `-- openvino_person_detector.hpp
-|-- src/
-|   |-- list_openvino_devices.cpp
-|   |-- openvino_person_detector.cpp
-|   |-- detect_person_image_openvino.cpp
-|   |-- detect_person_video_openvino.cpp
-|   |-- annotate_person_video_openvino.cpp
-|   `-- evaluate_coco_person_openvino.cpp
-`-- README.md
-```
-
-The device query, single-image detector, video benchmark, video annotator, and
-full COCO evaluator are implemented.
-
-OpenVINO build artifacts are generated separately from the ONNX Runtime
-build:
-
-```text
-cpp/build/             ONNX Runtime CPU build
-cpp/build-openvino/    OpenVINO iGPU build
-```
-
 ## COCO Evaluation
 
 Run a 10-image smoke test:
@@ -162,9 +134,9 @@ GStreamer pipeline that hands frames to the detector through `appsink`:
   datasets/videos/mot17/MOT17-04_1080p.mp4 --source gstreamer
 ```
 
-Pipeline C adds asynchronous inference. `--requests` sets how many infer
-requests are kept in flight, and `--requests 0` uses the number OpenVINO
-recommends for the chosen performance hint:
+Pipeline C adds asynchronous inference. `--requests` sets how many frames can
+be sent for inference before the first result comes back, and `--requests 0`
+uses the number OpenVINO recommends for the chosen performance hint:
 
 ```bash
 ./cpp/build-openvino/detect_person_video_openvino \
@@ -184,13 +156,13 @@ results/yolo11n/video/MOT17-04_1080p_gstreamer_async2_openvino_gpu.json
 results/yolo11n/video/MOT17-04_1080p_gstreamer_asyncauto_throughput_openvino_gpu.json
 ```
 
-Other options:
+Options:
 
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `--device CPU\|GPU` | `GPU` | OpenVINO device |
 | `--source opencv\|gstreamer` | `opencv` | Frame decoder |
-| `--requests N` | `1` | Infer requests in flight; `1` is sequential, `0` is OpenVINO's recommendation |
+| `--requests N` | `1` | Frames sent for inference at once; `1` is sequential, `0` is OpenVINO's recommendation |
 | `--hint LATENCY\|THROUGHPUT` | device default | OpenVINO performance hint |
 | `--runs N` | `3` | Number of measured runs |
 | `--warmup N` | `10` | Warm-up inferences before measuring |
@@ -238,8 +210,7 @@ The script accepts `--hint`, `--nireq`, `--backend`, `--runs`, `--warmup`,
 `--frames`, `--no-count`, `--output`, and `--no-save`; `--help` describes them.
 
 The README results were measured after 75 seconds idle for each setting,
-because the laptop lowers its power limit under continuous load. The
-`*_sustained_*` files come from `--runs 60`.
+because the laptop lowers its power limit under continuous load.
 
 A ground-truth reference video for visual comparison can be created with:
 
@@ -299,13 +270,10 @@ python3 scripts/benchmark_rtsp_streams.py --pipeline C --streams 1,2,4,8
 ### Demo GIF
 
 The README demo GIF shows detections on four Intel sample videos
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-`annotate_person_video_openvino` draws the detections on every frame and saves
-the video under `outputs/yolo11n/videos/`. Frames wider than 960 pixels are
-scaled down after detection so the boxes stay readable. It is not a benchmark.
-
-The sample videos are prepared as described in
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), prepared as in
 [`docs/setup.md`](../../docs/setup.md#videos).
+`annotate_person_video_openvino` draws the detections on every frame and saves
+the video under `outputs/yolo11n/videos/`. It is not a benchmark.
 
 ```bash
 for video in classroom worker-zone-detection people-detection person-bicycle-car-detection; do
